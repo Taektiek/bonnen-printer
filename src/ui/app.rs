@@ -61,6 +61,7 @@ pub struct BonnenPrinterApp {
     right_tab: RightTab,
     settings_open: bool,
     pub status_message: String,
+    puzzle_thumbs: crate::ui::puzzle_picker::ThumbCache,
 
     // Async background preview worker state
     worker: PreviewWorker,
@@ -121,6 +122,7 @@ impl BonnenPrinterApp {
             inspector_tab: InspectorTab::default(),
             inspector_cache: InspectorCache::default(),
             right_tab: startup.initial_tab.unwrap_or(RightTab::Printer),
+            puzzle_thumbs: Default::default(),
             settings_open: false,
             status_message: "Gereed — verbonden met Virtuele SP300 (testmodus).".into(),
             worker,
@@ -544,6 +546,7 @@ impl eframe::App for BonnenPrinterApp {
                     &mut self.doc,
                     &self.profile,
                     &mut self.selected_block,
+                    &mut self.puzzle_thumbs,
                 );
                 if events.changed {
                     self.schedule_recompile();

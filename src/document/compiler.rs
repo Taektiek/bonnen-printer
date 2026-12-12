@@ -1134,10 +1134,6 @@ fn compile_puzzle_block(
     };
 
     let render = registry::render(pb.kind, &puzzle_doc, false);
-    let solution = match &render {
-        PuzzleRender::Bitmap { solution, .. } => solution.clone(),
-        PuzzleRender::Text { .. } => None,
-    };
     emit_puzzle_render(commands, render, active_font);
 
     if pb.include_solution {

@@ -5,7 +5,7 @@ use crate::document::model::{
     NonogramBlock, PrinterAction, PuzzleBlock, SudokuBlock, SuguruBlock, TextAlign, TextBlock,
     WikipediaBlock,
 };
-use crate::puzzles::registry::{self, PuzzleKind};
+use crate::puzzles::registry;
 use crate::document::profile::{LineSpacing, PrinterProfile};
 use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_rules};
 use crate::protocol::commands::FontKind;
@@ -121,6 +121,7 @@ pub fn show_block_editor(
     doc: &mut Document,
     profile: &PrinterProfile,
     selected_block: &mut Option<usize>,
+    puzzle_thumbs: &mut crate::ui::puzzle_picker::ThumbCache,
 ) -> BlockEditorEvents {
     let mut events = BlockEditorEvents::default();
 
@@ -546,7 +547,7 @@ pub fn show_block_editor(
                                     }
                                 }
                                 DocumentBlock::Puzzle(pb) => {
-                                    if edit_puzzle_block(ui, pb) {
+                                    if edit_puzzle_block(ui, pb, puzzle_thumbs) {
                                         events.changed = true;
                                     }
                                 }
@@ -1100,27 +1101,21 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
     changed
 }
 
-fn edit_puzzle_block(ui: &mut egui::Ui, pb: &mut PuzzleBlock) -> bool {
+fn edit_puzzle_block(
+    ui: &mut egui::Ui,
+    pb: &mut PuzzleBlock,
+    thumbs: &mut crate::ui::puzzle_picker::ThumbCache,
+) -> bool {
     let mut changed = false;
 
-    ui.label("Puzzeltype:");
-    egui::ComboBox::from_id_salt("puzzle_kind_picker")
-        .selected_text(pb.kind.label())
-        .show_ui(ui, |ui| {
-            for kind in PuzzleKind::ALL {
-                if ui
-                    .selectable_value(&mut pb.kind, *kind, kind.label())
-                    .changed()
-                {
-                    pb.size = 0; // reset to the new puzzle's default size
-                    if !pb.fixed_seed {
-                        pb.regenerate();
-                    }
-                    changed = true;
-                }
-            }
-        });
-    ui.weak(registry::def_for(pb.kind).blurb());
+    ui.label(egui::RichText::new("Kies een puzzel:").strong());
+    if crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 3) {
+        pb.size = 0; // reset to the new puzzle's default size
+        if !pb.fixed_seed {
+            pb.regenerate();
+        }
+        changed = true;
+    }
 
     let def = registry::def_for(pb.kind);
     if def.sizes().len() > 1 {
