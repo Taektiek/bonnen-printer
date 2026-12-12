@@ -8,7 +8,8 @@ use crate::document::model::{
 };
 use crate::document::profile::PrinterProfile;
 use crate::document::templates::{
-    demo_test_image_block, template_banner, template_kassabon, template_stijltest, template_sudoku,
+    demo_test_image_block, template_banner, template_kassabon, template_readme, template_stijltest,
+    template_sudoku,
 };
 
 use super::block_editor::show_block_editor;
@@ -388,6 +389,10 @@ impl eframe::App for BonnenPrinterApp {
                         }
                         if ui.button("Sudoku-puzzel (met tekst)").clicked() {
                             self.load_template(template_sudoku(), "Sudoku-puzzel");
+                            ui.close_menu();
+                        }
+                        if ui.button("README.md (Markdown)").clicked() {
+                            self.load_template(template_readme(), "README.md");
                             ui.close_menu();
                         }
                         ui.separator();

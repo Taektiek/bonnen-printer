@@ -86,7 +86,8 @@ mod tests {
     #[test]
     fn test_all_templates_compile_and_simulate() {
         use super::templates::{
-            template_banner, template_kassabon, template_stijltest, template_sudoku,
+            template_banner, template_kassabon, template_readme, template_stijltest,
+            template_sudoku,
         };
         use crate::simulator::canvas::simulate_commands;
 
@@ -96,6 +97,7 @@ mod tests {
             template_stijltest(),
             template_banner(),
             template_sudoku(),
+            template_readme(),
         ] {
             let compiled = compile_document(&doc, &profile);
             assert!(!compiled.bytes.is_empty());

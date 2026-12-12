@@ -3,8 +3,8 @@ use std::io::Cursor;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
 use super::model::{
-    DividerBlock, DividerStyle, Document, DocumentBlock, ImageBlock, KeyValueBlock, PrinterAction,
-    SudokuBlock, TextAlign, TextBlock, TextStyle,
+    DividerBlock, DividerStyle, Document, DocumentBlock, ImageBlock, KeyValueBlock, MarkdownBlock,
+    PrinterAction, SudokuBlock, TextAlign, TextBlock, TextStyle,
 };
 use crate::protocol::commands::FontKind;
 use crate::protocol::custom_chars::CustomGlyphBank;
@@ -296,6 +296,20 @@ pub fn template_sudoku() -> Document {
                 ..Default::default()
             }),
         ],
+        ..Default::default()
+    }
+}
+
+/// Starter template 5: Project README.md embedded live as a Markdown block.
+pub fn template_readme() -> Document {
+    Document {
+        title: "README.md".into(),
+        custom_chars: CustomGlyphBank::with_examples(),
+        blocks: vec![DocumentBlock::Markdown(MarkdownBlock {
+            name: "README.md".into(),
+            source: include_str!("../../README.md").to_string(),
+            font: FontKind::Font5x9TwoPulse,
+        })],
         ..Default::default()
     }
 }
