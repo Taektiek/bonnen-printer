@@ -111,7 +111,7 @@ pub fn show_block_editor(
                         ui.visuals().faint_bg_color
                     })
                     .stroke(if is_selected {
-                        egui::Stroke::new(1.5, ui.visuals().selection.bg_fill)
+                        egui::Stroke::new(1.5_f32, ui.visuals().selection.bg_fill)
                     } else {
                         ui.visuals().widgets.noninteractive.bg_stroke
                     });

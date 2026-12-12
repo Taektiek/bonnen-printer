@@ -1,14 +1,16 @@
 use eframe::egui;
 
 use crate::document::compiler::{CompiledDocument, compile_document};
-use crate::document::model::{Document, DocumentBlock, ImageBlock};
+use crate::document::model::{Document, DocumentBlock, ImageBlock, TextAlign, TextBlock, TextStyle};
 use crate::document::profile::PrinterProfile;
 use crate::transport::PrinterTransport;
 use crate::transport::mock::MockTransport;
 
 use super::block_editor::show_block_editor;
+use super::custom_char_editor::{CustomCharEditorState, show_custom_char_editor};
 use super::file_dialog::{pick_open_file, pick_save_file};
 use super::preview::PreviewState;
+use super::symbol_picker::show_symbol_picker_window;
 
 pub struct BonnenPrinterApp {
     pub doc: Document,
@@ -16,6 +18,8 @@ pub struct BonnenPrinterApp {
     pub compiled: CompiledDocument,
     pub selected_block: Option<usize>,
     pub preview: PreviewState,
+    pub custom_char_state: CustomCharEditorState,
+    pub symbol_picker_target: Option<usize>,
     pub mock_transport: MockTransport,
     pub status_message: String,
 }
@@ -31,6 +35,8 @@ impl BonnenPrinterApp {
             compiled,
             selected_block: Some(0),
             preview: PreviewState::default(),
+            custom_char_state: CustomCharEditorState::default(),
+            symbol_picker_target: None,
             mock_transport: MockTransport::default(),
             status_message: "Gereed — verbonden met Virtuele SP300 (testmodus).".into(),
         }
@@ -185,11 +191,58 @@ impl eframe::App for BonnenPrinterApp {
                 if events.request_add_image {
                     self.handle_add_image();
                 }
+                if let Some(target) = events.request_symbol_picker_for_block {
+                    self.symbol_picker_target = Some(target);
+                }
+            });
+
+        // Right panel: Custom character editor (more tabs added in Phase 8)
+        egui::SidePanel::right("tools_panel")
+            .default_width(340.0)
+            .min_width(280.0)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let ev = show_custom_char_editor(
+                        ui,
+                        &mut self.doc.custom_chars,
+                        &mut self.custom_char_state,
+                    );
+                    if ev.changed {
+                        self.recompile();
+                    }
+                    if let Some(code) = ev.insert_char_code {
+                        self.doc.blocks.push(DocumentBlock::Text(TextBlock {
+                            text: (code as char).to_string().repeat(5),
+                            align: TextAlign::Center,
+                            style: TextStyle {
+                                use_custom_charset: true,
+                                double_width: true,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        }));
+                        self.selected_block = Some(self.doc.blocks.len() - 1);
+                        self.recompile();
+                    }
+                });
             });
 
         // Center panel: Authentic dot-matrix WYSIWYG paper preview
         egui::CentralPanel::default().show(ctx, |ui| {
             self.preview.show(ui, &self.compiled);
         });
+
+        // Symbol picker popup
+        if let Some((block_idx, ch)) = show_symbol_picker_window(
+            ctx,
+            &mut self.symbol_picker_target,
+            self.profile.codepage,
+            &self.doc.custom_chars,
+        ) {
+            if let Some(DocumentBlock::Text(tb)) = self.doc.blocks.get_mut(block_idx) {
+                tb.text.push(ch);
+                self.recompile();
+            }
+        }
     }
 }
