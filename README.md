@@ -34,31 +34,61 @@ Een uitbreidbare, Nederlandstalige desktopapplicatie in **Rust** (`egui` / `efra
 
 ---
 
-## Vereisten
+## Installatie
 
-- **Rust** (edition 2024, `cargo`)
-- **Linux** (Wayland of X11)
-- Optioneel (voor extra bloktypes):
-  - `typst` (voor Typst- en LaTeX-wiskundeformules) en eventueel `latex` + `dvipng` (TeX Live)
-  - `curl` (voor het ophalen van Wikipedia-artikelen)
-  - `zenity` of `kdialog` (voor bestandsdialogen)
+### 1. Benodigdheden installeren
 
----
+Zorg dat **Rust** (`cargo`) en `git` zijn geïnstalleerd (bijv. via [rustup.rs](https://rustup.rs/) of je pakketbeheerder).
 
-## Bouwen & Starten
-
+**Arch Linux:**
 ```bash
-# Ontwikkelversie starten
-cargo run
-
-# Geoptimaliseerde release-versie starten (aanbevolen voor zware afbeeldingen/artikelen)
-cargo run --release
-
-# Unit- en integratietests draaien
-cargo test
+sudo pacman -S rust git curl zenity typst
 ```
 
-> **Tip voor seriële poort op Linux**: zorg dat je gebruiker in de groep `uucp` (Arch) of `dialout` (Debian/Ubuntu) zit om `/dev/ttyUSB0` te mogen openen.
+**Debian / Ubuntu:**
+```bash
+sudo apt update
+sudo apt install git curl zenity build-essential pkg-config libwayland-dev libxkbcommon-dev
+# Rust installeren via rustup (indien nog niet aanwezig):
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+# Optioneel voor wiskundeformules (Typst):
+cargo install typst-cli
+```
+
+*(Optioneel: `typst` is alleen nodig voor wiskundeformules, `curl` voor Wikipedia-artikelen en `zenity`/`kdialog` voor bestandsdialogen.)*
+
+### 2. Repository ophalen en bouwen
+
+```bash
+git clone https://github.com/Taektiek/bonnen-printer.git
+cd bonnen-printer
+```
+
+**Direct starten (release-modus aanbevolen):**
+```bash
+cargo run --release
+```
+
+**Of systeembreed installeren in `~/.cargo/bin`:**
+```bash
+cargo install --path .
+bonnen-printer
+```
+
+### 3. Seriële poort rechten (Linux)
+
+Om de Star SP300 via een USB-naar-serieel adapter (`/dev/ttyUSB0`) aan te sturen, voeg je gebruiker toe aan de juiste groep en log eenmalig opnieuw in:
+
+- **Arch Linux**: `sudo usermod -aG uucp $USER`
+- **Debian / Ubuntu**: `sudo usermod -aG dialout $USER`
+
+Zonder aangesloten printer werkt alles direct in de ingebouwde **Virtuele SP300 (Testmodus)**.
+
+### Tests draaien
+
+```bash
+cargo test
+```
 
 ---
 
