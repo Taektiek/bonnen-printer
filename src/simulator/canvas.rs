@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::document::profile::PrinterProfile;
 use crate::protocol::codepage::decode_byte;
-use crate::protocol::commands::{DownloadCharPayload, FontKind, InternationalCharset, Sp300Command};
+use crate::protocol::commands::{DownloadCharPayload, FontKind, Sp300Command};
 
 use super::font5x7::glyph_columns_msb_top;
 
