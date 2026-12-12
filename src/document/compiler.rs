@@ -19,6 +19,79 @@ pub struct CompiledDocument {
     pub commands: Vec<Sp300Command>,
     pub bytes: Vec<u8>,
     pub warnings: Vec<String>,
+    /// Approximated physical paper length in centimeters based on SP300 feed commands (1/72" units).
+    pub estimated_length_cm: f32,
+}
+
+/// Format an estimated paper length in Dutch: centimeters below 100 cm, meters from 1.00 m upward.
+pub fn format_paper_length_nl(cm: f32) -> String {
+    if cm >= 100.0 {
+        let meters = cm / 100.0;
+        format!("~{:.2} m", meters).replace('.', ",")
+    } else {
+        format!("~{:.1} cm", cm.max(0.0)).replace('.', ",")
+    }
+}
+
+/// Estimate total printed paper length in cm directly from the SP300 command stream.
+/// Uses exact 1/72-inch paper feed steps (1 inch = 2.54 cm).
+pub fn estimate_paper_length_cm(commands: &[Sp300Command], profile: &PrinterProfile) -> f32 {
+    let mut dots_72: f32 = 0.0;
+    let mut line_spacing_72: f32 = profile.default_line_spacing.dots_72() as f32;
+    let mut defined_spacing_72: f32 = 12.0;
+    let mut double_height = false;
+    let mut line_had_double_height = false;
+    let mut page_length_lines: f32 = match profile.feed_mechanism {
+        super::profile::FeedMechanism::Friction => 33.0,
+        super::profile::FeedMechanism::Sprocket => 42.0,
+    };
+
+    for cmd in commands {
+        match cmd {
+            Sp300Command::Initialize | Sp300Command::CancelAndInit => {
+                line_spacing_72 = 12.0;
+                defined_spacing_72 = 12.0;
+                double_height = false;
+                line_had_double_height = false;
+            }
+            Sp300Command::SetDoubleHeight(on) => double_height = *on,
+            Sp300Command::RawBytes(b) if !b.is_empty() && double_height => {
+                line_had_double_height = true;
+            }
+            Sp300Command::SetLineSpacingOneSixth => line_spacing_72 = 12.0,
+            Sp300Command::SetLineSpacingOneEighth => line_spacing_72 = 9.0,
+            Sp300Command::SetLineSpacingOneTwelfth => line_spacing_72 = 6.0,
+            Sp300Command::SetLineSpacing7Of72 => line_spacing_72 = 7.0,
+            Sp300Command::DefineLineSpacingN72(n) => defined_spacing_72 = (*n).min(85) as f32,
+            Sp300Command::ApplyDefinedLineSpacing => line_spacing_72 = defined_spacing_72,
+            Sp300Command::SetLineSpacingN216(n) => line_spacing_72 = (*n as f32) / 3.0,
+            Sp300Command::SetLineSpacingN144(n) => line_spacing_72 = (*n as f32) / 2.0,
+            Sp300Command::OneTimeFeedN72(n) => dots_72 += (*n).max(1) as f32,
+            Sp300Command::LineFeed | Sp300Command::CarriageReturn => {
+                let adv = if line_had_double_height {
+                    line_spacing_72.max(18.0)
+                } else {
+                    line_spacing_72.max(8.0)
+                };
+                dots_72 += adv;
+                line_had_double_height = false;
+            }
+            Sp300Command::FeedLines(n) => {
+                dots_72 += (*n as f32) * line_spacing_72.max(8.0);
+                line_had_double_height = false;
+            }
+            Sp300Command::SetPageLengthLines(n) => page_length_lines = (*n).max(1) as f32,
+            Sp300Command::SetPageLengthInches(n) => {
+                page_length_lines = ((*n).max(1) as f32 * 72.0) / line_spacing_72.max(1.0);
+            }
+            Sp300Command::FormFeed => {
+                dots_72 += page_length_lines * line_spacing_72.max(8.0);
+            }
+            _ => {}
+        }
+    }
+
+    (dots_72 / 72.0) * 2.54
 }
 
 fn emit_line_spacing(cmds: &mut Vec<Sp300Command>, spacing: LineSpacing) {
@@ -912,10 +985,12 @@ pub fn compile_document_with_mode(
         commands.push(Sp300Command::FeedLines(profile.end_feed_lines));
     }
 
+    let estimated_length_cm = estimate_paper_length_cm(&commands, profile);
     let bytes = encode_stream(&commands);
     CompiledDocument {
         commands,
         bytes,
         warnings,
+        estimated_length_cm,
     }
 }

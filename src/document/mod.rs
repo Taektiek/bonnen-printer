@@ -123,4 +123,24 @@ mod tests {
         assert!(compiled.commands.contains(&Sp300Command::SetUnderline(true)));
         assert!(compiled.commands.contains(&Sp300Command::SetHighlighted(true)));
     }
+
+    #[test]
+    fn test_paper_length_estimation_cm_and_meters() {
+        use super::compiler::format_paper_length_nl;
+
+        assert_eq!(format_paper_length_nl(12.34), "~12,3 cm");
+        assert_eq!(format_paper_length_nl(99.9), "~99,9 cm");
+        assert_eq!(format_paper_length_nl(100.0), "~1,00 m");
+        assert_eq!(format_paper_length_nl(245.0), "~2,45 m");
+
+        // 6 lines at 1/6" = 1 inch = 2.54 cm (with end_feed_lines = 0)
+        let mut profile = PrinterProfile::default();
+        profile.end_feed_lines = 0;
+        let doc = Document {
+            blocks: vec![DocumentBlock::Feed { lines: 6 }],
+            ..Default::default()
+        };
+        let compiled = compile_document(&doc, &profile);
+        assert!((compiled.estimated_length_cm - 2.54).abs() < 0.01);
+    }
 }

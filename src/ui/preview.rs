@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use crate::document::compiler::CompiledDocument;
+use crate::document::compiler::{CompiledDocument, format_paper_length_nl};
 use crate::simulator::canvas::PaperEventMarker;
 
 /// Maximum height per GPU texture tile so we never exceed OpenGL's `GL_MAX_TEXTURE_SIZE`.
@@ -84,7 +84,14 @@ impl PreviewState {
             }
             ui.separator();
             ui.add(egui::Slider::new(&mut self.zoom, 0.5..=2.5).text("Zoom"));
-            ui.label(egui::RichText::new(format!("{} bytes", compiled.bytes.len())).weak());
+            ui.label(
+                egui::RichText::new(format!(
+                    "Lengte: {} | {} bytes",
+                    format_paper_length_nl(compiled.estimated_length_cm),
+                    compiled.bytes.len()
+                ))
+                .weak(),
+            );
         });
 
         if !compiled.warnings.is_empty() {

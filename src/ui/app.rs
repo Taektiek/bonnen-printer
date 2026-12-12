@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use crate::document::compiler::{CompiledDocument, compile_document};
+use crate::document::compiler::{CompiledDocument, compile_document, format_paper_length_nl};
 use crate::document::model::{
     Document, DocumentBlock, ImageBlock, MarkdownBlock, TextAlign, TextBlock, TextStyle,
 };
@@ -71,6 +71,7 @@ impl BonnenPrinterApp {
             commands: Vec::new(),
             bytes: Vec::new(),
             warnings: Vec::new(),
+            estimated_length_cm: 0.0,
         };
         let worker = PreviewWorker::spawn(cc.egui_ctx.clone());
         worker.submit(1, doc.clone(), profile.clone());
@@ -478,10 +479,11 @@ impl eframe::App for BonnenPrinterApp {
                     ui.label(&self.status_message);
                     ui.separator();
                     ui.weak(format!(
-                        "{} | {} blokken | {} bytes",
-                        self.profile.codepage.label_nl(),
+                        "Papierlengte: {} | {} blokken | {} bytes | {}",
+                        format_paper_length_nl(self.compiled.estimated_length_cm),
                         self.doc.blocks.len(),
-                        self.compiled.bytes.len()
+                        self.compiled.bytes.len(),
+                        self.profile.codepage.label_nl()
                     ));
                 });
             });
