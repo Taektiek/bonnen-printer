@@ -244,6 +244,9 @@ impl Default for MathBlock {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SudokuBlock {
     pub title: String,
+    /// Print header title and difficulty/seed text above the Sudoku grid (default: false = grid only).
+    #[serde(default)]
+    pub show_header_text: bool,
     pub difficulty: SudokuDifficulty,
     pub include_solution: bool,
     /// Hide the puzzle grid in the on-screen preview so the user can't peek before printing.
@@ -257,6 +260,7 @@ impl Default for SudokuBlock {
     fn default() -> Self {
         Self {
             title: "SUDOKU".into(),
+            show_header_text: false,
             difficulty: SudokuDifficulty::Medium,
             include_solution: false,
             hide_in_preview: false,

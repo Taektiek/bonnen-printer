@@ -932,15 +932,6 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
 fn edit_sudoku_block(ui: &mut egui::Ui, sb: &mut SudokuBlock) -> bool {
     let mut changed = false;
 
-    ui.label("Koptekst:");
-    if ui
-        .add(egui::TextEdit::singleline(&mut sb.title).desired_width(f32::INFINITY))
-        .changed()
-    {
-        changed = true;
-    }
-
-    ui.add_space(4.0);
     ui.label("Moeilijkheidsgraad:");
     ui.horizontal_wrapped(|ui| {
         for diff in SudokuDifficulty::ALL {
@@ -960,6 +951,26 @@ fn edit_sudoku_block(ui: &mut egui::Ui, sb: &mut SudokuBlock) -> bool {
 
     ui.add_space(4.0);
     if ui
+        .checkbox(&mut sb.show_header_text, "Koptekst en info meedrukken")
+        .on_hover_text("Uit = alleen het Sudoku-raster afdrukken zonder extra tekst.")
+        .changed()
+    {
+        changed = true;
+    }
+
+    if sb.show_header_text {
+        ui.horizontal(|ui| {
+            ui.label("Koptekst:");
+            if ui
+                .add(egui::TextEdit::singleline(&mut sb.title).desired_width(f32::INFINITY))
+                .changed()
+            {
+                changed = true;
+            }
+        });
+    }
+
+    if ui
         .checkbox(&mut sb.hide_in_preview, "Verbergen in voorbeeld (niet spieken)")
         .on_hover_text("Toont een plaatshouder in het voorbeeld, maar print wel de echte Sudoku.")
         .changed()
@@ -970,7 +981,7 @@ fn edit_sudoku_block(ui: &mut egui::Ui, sb: &mut SudokuBlock) -> bool {
     if ui
         .checkbox(
             &mut sb.include_solution,
-            "Oplossing onderaan meedrukken (na scheurlijn)",
+            "Oplossing onderaan meedrukken",
         )
         .changed()
     {

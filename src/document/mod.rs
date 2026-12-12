@@ -84,11 +84,18 @@ mod tests {
 
     #[test]
     fn test_all_templates_compile_and_simulate() {
-        use super::templates::{template_banner, template_kassabon, template_stijltest};
+        use super::templates::{
+            template_banner, template_kassabon, template_stijltest, template_sudoku,
+        };
         use crate::simulator::canvas::simulate_commands;
 
         let profile = PrinterProfile::default();
-        for doc in [template_kassabon(), template_stijltest(), template_banner()] {
+        for doc in [
+            template_kassabon(),
+            template_stijltest(),
+            template_banner(),
+            template_sudoku(),
+        ] {
             let compiled = compile_document(&doc, &profile);
             assert!(!compiled.bytes.is_empty());
             let paper = simulate_commands(&compiled.commands, &profile);

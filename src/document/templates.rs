@@ -4,7 +4,7 @@ use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
 use super::model::{
     DividerBlock, DividerStyle, Document, DocumentBlock, ImageBlock, KeyValueBlock, PrinterAction,
-    TextAlign, TextBlock, TextStyle,
+    SudokuBlock, TextAlign, TextBlock, TextStyle,
 };
 use crate::protocol::commands::FontKind;
 use crate::protocol::custom_chars::CustomGlyphBank;
@@ -250,6 +250,51 @@ pub fn template_banner() -> Document {
             DocumentBlock::Action {
                 action: PrinterAction::Buzzer,
             },
+        ],
+        ..Default::default()
+    }
+}
+
+/// Starter template 4: Printable Sudoku puzzle receipt with header & footer text.
+pub fn template_sudoku() -> Document {
+    Document {
+        title: "Sudoku-puzzel".into(),
+        custom_chars: CustomGlyphBank::with_examples(),
+        blocks: vec![
+            DocumentBlock::Text(TextBlock {
+                text: "SUDOKU".into(),
+                align: TextAlign::Center,
+                style: TextStyle {
+                    double_width: true,
+                    emphasized: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            DocumentBlock::Text(TextBlock {
+                text: "Vul elke rij, kolom en 3x3 vak met 1 t/m 9.".into(),
+                align: TextAlign::Center,
+                font: FontKind::Font5x9TwoPulse,
+                ..Default::default()
+            }),
+            DocumentBlock::Divider(DividerBlock {
+                style: DividerStyle::Dashed,
+                emphasized: false,
+            }),
+            DocumentBlock::Sudoku(SudokuBlock {
+                show_header_text: false,
+                ..Default::default()
+            }),
+            DocumentBlock::Feed { lines: 1 },
+            DocumentBlock::Text(TextBlock {
+                text: "Veel puzzelplezier!".into(),
+                align: TextAlign::Center,
+                style: TextStyle {
+                    emphasized: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
         ],
         ..Default::default()
     }

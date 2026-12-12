@@ -381,31 +381,32 @@ pub fn compile_document_with_mode(
             }
 
             DocumentBlock::Sudoku(sb) => {
-                let header = if sb.title.trim().is_empty() {
-                    "SUDOKU".to_string()
-                } else {
-                    sb.title.trim().to_string()
-                };
-
-                // Header
-                if active_font != FontKind::Font7x9HalfDot {
-                    commands.push(Sp300Command::SelectFont(FontKind::Font7x9HalfDot));
-                    active_font = FontKind::Font7x9HalfDot;
-                }
                 let max_c = profile.max_columns_for_font(FontKind::Font7x9HalfDot);
-                let dw_cols = (max_c / 2).max(1);
-                let aligned_header = align_line(&header, dw_cols, TextAlign::Center);
-                commands.push(Sp300Command::SetDoubleWidth(true));
-                commands.push(Sp300Command::SetEmphasized(true));
-                let enc_h = encode_text(
-                    profile.codepage,
-                    profile.international_charset,
-                    &aligned_header,
-                );
-                commands.push(Sp300Command::RawBytes(enc_h.bytes));
-                commands.push(Sp300Command::LineFeed);
-                commands.push(Sp300Command::SetEmphasized(false));
-                commands.push(Sp300Command::SetDoubleWidth(false));
+
+                if sb.show_header_text {
+                    let header = if sb.title.trim().is_empty() {
+                        "SUDOKU".to_string()
+                    } else {
+                        sb.title.trim().to_string()
+                    };
+                    if active_font != FontKind::Font7x9HalfDot {
+                        commands.push(Sp300Command::SelectFont(FontKind::Font7x9HalfDot));
+                        active_font = FontKind::Font7x9HalfDot;
+                    }
+                    let dw_cols = (max_c / 2).max(1);
+                    let aligned_header = align_line(&header, dw_cols, TextAlign::Center);
+                    commands.push(Sp300Command::SetDoubleWidth(true));
+                    commands.push(Sp300Command::SetEmphasized(true));
+                    let enc_h = encode_text(
+                        profile.codepage,
+                        profile.international_charset,
+                        &aligned_header,
+                    );
+                    commands.push(Sp300Command::RawBytes(enc_h.bytes));
+                    commands.push(Sp300Command::LineFeed);
+                    commands.push(Sp300Command::SetEmphasized(false));
+                    commands.push(Sp300Command::SetDoubleWidth(false));
+                }
 
                 if is_preview && sb.hide_in_preview {
                     // Spoiler-free placeholder in WYSIWYG preview
@@ -431,24 +432,25 @@ pub fn compile_document_with_mode(
                     has_printed_anything = true;
                 } else {
                     let puzzle = generate_sudoku_cached(sb.difficulty, sb.seed);
-
-                    // Subtitle in compact 5x9 font
-                    commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
-                    active_font = FontKind::Font5x9TwoPulse;
                     let sub_cols = profile.max_columns_for_font(FontKind::Font5x9TwoPulse);
-                    let sub = format!(
-                        "{} | {} cijfers | #{}",
-                        puzzle.difficulty.label_nl(),
-                        puzzle.clue_count,
-                        puzzle.seed % 1_000_000
-                    );
-                    let enc_sub = encode_text(
-                        profile.codepage,
-                        profile.international_charset,
-                        &align_line(&sub, sub_cols, TextAlign::Center),
-                    );
-                    commands.push(Sp300Command::RawBytes(enc_sub.bytes));
-                    commands.push(Sp300Command::LineFeed);
+
+                    if sb.show_header_text {
+                        commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                        active_font = FontKind::Font5x9TwoPulse;
+                        let sub = format!(
+                            "{} | {} cijfers | #{}",
+                            puzzle.difficulty.label_nl(),
+                            puzzle.clue_count,
+                            puzzle.seed % 1_000_000
+                        );
+                        let enc_sub = encode_text(
+                            profile.codepage,
+                            profile.international_charset,
+                            &align_line(&sub, sub_cols, TextAlign::Center),
+                        );
+                        commands.push(Sp300Command::RawBytes(enc_sub.bytes));
+                        commands.push(Sp300Command::LineFeed);
+                    }
 
                     // Puzzle grid
                     let puzzle_png = render_sudoku_png(&puzzle.puzzle, 19);
@@ -477,24 +479,30 @@ pub fn compile_document_with_mode(
                     // Optional solution section
                     if sb.include_solution {
                         commands.push(Sp300Command::FeedLines(2));
-                        let sep = "-".repeat(sub_cols);
-                        let enc_sep = encode_text(
-                            profile.codepage,
-                            profile.international_charset,
-                            &sep,
-                        );
-                        commands.push(Sp300Command::RawBytes(enc_sep.bytes));
-                        commands.push(Sp300Command::LineFeed);
+                        if sb.show_header_text {
+                            if active_font != FontKind::Font5x9TwoPulse {
+                                commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                                active_font = FontKind::Font5x9TwoPulse;
+                            }
+                            let sep = "-".repeat(sub_cols);
+                            let enc_sep = encode_text(
+                                profile.codepage,
+                                profile.international_charset,
+                                &sep,
+                            );
+                            commands.push(Sp300Command::RawBytes(enc_sep.bytes));
+                            commands.push(Sp300Command::LineFeed);
 
-                        let enc_lbl = encode_text(
-                            profile.codepage,
-                            profile.international_charset,
-                            &align_line("OPLOSSING", sub_cols, TextAlign::Center),
-                        );
-                        commands.push(Sp300Command::SetEmphasized(true));
-                        commands.push(Sp300Command::RawBytes(enc_lbl.bytes));
-                        commands.push(Sp300Command::LineFeed);
-                        commands.push(Sp300Command::SetEmphasized(false));
+                            let enc_lbl = encode_text(
+                                profile.codepage,
+                                profile.international_charset,
+                                &align_line("OPLOSSING", sub_cols, TextAlign::Center),
+                            );
+                            commands.push(Sp300Command::SetEmphasized(true));
+                            commands.push(Sp300Command::RawBytes(enc_lbl.bytes));
+                            commands.push(Sp300Command::LineFeed);
+                            commands.push(Sp300Command::SetEmphasized(false));
+                        }
 
                         let sol_png = render_sudoku_png(&puzzle.solution, 13);
                         if let Ok(dyn_img) = image::load_from_memory(&sol_png) {

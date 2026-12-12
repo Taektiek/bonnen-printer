@@ -6,7 +6,7 @@ use crate::document::compiler::{CompiledDocument, compile_document};
 use crate::document::model::{Document, DocumentBlock, ImageBlock, TextAlign, TextBlock, TextStyle};
 use crate::document::profile::PrinterProfile;
 use crate::document::templates::{
-    demo_test_image_block, template_banner, template_kassabon, template_stijltest,
+    demo_test_image_block, template_banner, template_kassabon, template_stijltest, template_sudoku,
 };
 
 use super::block_editor::show_block_editor;
@@ -340,6 +340,10 @@ impl eframe::App for BonnenPrinterApp {
                         }
                         if ui.button("Melding / Banner").clicked() {
                             self.load_template(template_banner(), "Melding / Banner");
+                            ui.close_menu();
+                        }
+                        if ui.button("Sudoku-puzzel (met tekst)").clicked() {
+                            self.load_template(template_sudoku(), "Sudoku-puzzel");
                             ui.close_menu();
                         }
                         ui.separator();
