@@ -60,17 +60,17 @@ fn puzzle_card(
     let (bg, stroke) = if is_selected {
         (
             visuals.selection.bg_fill.gamma_multiply(0.35),
-            egui::Stroke::new(2.0, visuals.selection.stroke.color),
+            egui::Stroke::new(2.0_f32, visuals.selection.stroke.color),
         )
     } else if response.hovered() {
         (
             visuals.widgets.hovered.bg_fill,
-            egui::Stroke::new(1.0, visuals.widgets.hovered.fg_stroke.color),
+            egui::Stroke::new(1.0_f32, visuals.widgets.hovered.fg_stroke.color),
         )
     } else {
         (
             visuals.widgets.inactive.bg_fill.gamma_multiply(0.6),
-            egui::Stroke::new(1.0, visuals.widgets.inactive.bg_stroke.color),
+            egui::Stroke::new(1.0_f32, visuals.widgets.inactive.bg_stroke.color),
         )
     };
     ui.painter().rect(rect, 10.0, bg, stroke, egui::StrokeKind::Inside);
@@ -80,29 +80,32 @@ fn puzzle_card(
 
     // Content: thumbnail, label, blurb — all centered, inside the card
     let inner = rect.shrink(10.0);
-    ui.allocate_ui_at_rect(inner, |ui| {
-        ui.set_width(inner.width());
-        ui.vertical_centered(|ui| {
-            ui.add_space(2.0);
-            ui.add(
-                egui::Image::new(egui::load::SizedTexture::new(
-                    tex.id(),
-                    egui::vec2(THUMB, THUMB),
-                ))
-                .rounding(6.0),
-            );
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(kind.label()).strong().small());
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(kind.blurb())
-                        .small()
-                        .color(ui.visuals().weak_text_color()),
-                )
-                .wrap(),
-            );
-        });
-    });
+    ui.allocate_new_ui(
+        egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)),
+        |ui| {
+            ui.set_width(inner.width());
+            ui.vertical_centered(|ui| {
+                ui.add_space(2.0);
+                ui.add(
+                    egui::Image::new(egui::load::SizedTexture::new(
+                        tex.id(),
+                        egui::vec2(THUMB, THUMB),
+                    ))
+                    .corner_radius(6.0),
+                );
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(kind.label()).strong().small());
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(kind.blurb())
+                            .small()
+                            .color(ui.visuals().weak_text_color()),
+                    )
+                    .wrap(),
+                );
+            });
+        },
+    );
 
     response.clicked()
 }
@@ -118,7 +121,7 @@ pub fn puzzle_thumb(
     let tex = ensure_thumb(&ui.ctx().clone(), thumbs, kind);
     ui.add(
         egui::Image::new(egui::load::SizedTexture::new(tex.id(), egui::vec2(size, size)))
-            .rounding(6.0),
+            .corner_radius(6.0),
     );
 }
 
