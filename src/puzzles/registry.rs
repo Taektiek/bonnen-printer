@@ -8,6 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use super::bingo::{self, BingoPuzzle};
 use super::hitori::{self, HitoriPuzzle};
 use super::nonogram::{self, NonogramPuzzle};
 use super::nurikabe::{self, NurikabePuzzle};
@@ -26,6 +27,7 @@ pub enum PuzzleKind {
     Nurikabe,
     Shikaku,
     WordSearch,
+    Bingo,
 }
 
 impl PuzzleKind {
@@ -37,6 +39,7 @@ impl PuzzleKind {
         PuzzleKind::Nurikabe,
         PuzzleKind::Shikaku,
         PuzzleKind::WordSearch,
+        PuzzleKind::Bingo,
     ];
 
     pub fn label(self) -> &'static str {
@@ -48,6 +51,7 @@ impl PuzzleKind {
             Self::Nurikabe => "Nurikabe",
             Self::Shikaku => "Shikaku",
             Self::WordSearch => "Woordzoeker",
+            Self::Bingo => "Bingo",
         }
     }
 
@@ -60,6 +64,7 @@ impl PuzzleKind {
             Self::Nurikabe => "Schaduw",
             Self::Shikaku => "Vakken",
             Self::WordSearch => "Woord",
+            Self::Bingo => "Tekst",
         }
     }
 
@@ -73,6 +78,7 @@ impl PuzzleKind {
             Self::Nurikabe => "Eilanden met grootte-cijfers in een zee",
             Self::Shikaku => "Verdeel het rooster in rechthoeken",
             Self::WordSearch => "Zoek de woorden in het letterrooster",
+            Self::Bingo => "5x5 bingokaart met B-I-N-G-O kolommen",
         }
     }
 }
@@ -86,6 +92,7 @@ pub enum PuzzleDoc {
     Nurikabe(NurikabePuzzle),
     Shikaku(ShikakuPuzzle),
     WordSearch(WordSearchPuzzle),
+    Bingo(BingoPuzzle),
 }
 
 /// How a puzzle is emitted to the printer.
@@ -590,6 +597,59 @@ impl PuzzleDef for WordSearchDef {
     }
 }
 
+pub struct BingoDef;
+impl PuzzleDef for BingoDef {
+    fn kind(&self) -> PuzzleKind {
+        PuzzleKind::Bingo
+    }
+    fn label(&self) -> &'static str {
+        "Bingo"
+    }
+    fn category(&self) -> &'static str {
+        "Tekst"
+    }
+    fn blurb(&self) -> &'static str {
+        PuzzleKind::Bingo.blurb()
+    }
+    fn sizes(&self) -> &'static [usize] {
+        &[5]
+    }
+    fn difficulties(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn generate(&self, _size: usize, _difficulty: u8, seed: u64) -> PuzzleDoc {
+        PuzzleDoc::Bingo(bingo::generate_bingo_cached(5, seed))
+    }
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
+        if let PuzzleDoc::Bingo(p) = doc {
+            PuzzleMeta {
+                subtitle: format!("{0}x{0} | #{1}", p.size, p.seed % 1_000_000),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+        if let PuzzleDoc::Bingo(p) = doc {
+            PuzzleRender::Text {
+                lines: bingo::render_bingo_lines(p, show_solution),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Streep een getal af zodra het wordt getrokken.",
+            "Volle rij, kolom of diagonaal = bingo!",
+        ]
+    }
+    fn preview_png(&self) -> Vec<u8> {
+        let p = bingo::generate_bingo_cached(5, 424_242);
+        bingo::render_bingo_png(&p, 13)
+    }
+}
+
 /// All registered puzzles, in picker order.
 pub static DEFS: &[&dyn PuzzleDef] = &[
     &SudokuDef as &dyn PuzzleDef,
@@ -599,6 +659,7 @@ pub static DEFS: &[&dyn PuzzleDef] = &[
     &NurikabeDef as &dyn PuzzleDef,
     &ShikakuDef as &dyn PuzzleDef,
     &WordSearchDef as &dyn PuzzleDef,
+    &BingoDef as &dyn PuzzleDef,
 ];
 
 pub fn def_for(kind: PuzzleKind) -> &'static dyn PuzzleDef {

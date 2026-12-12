@@ -1,3 +1,4 @@
+pub mod bingo;
 pub mod grid;
 pub mod hitori;
 pub mod nonogram;
@@ -344,6 +345,24 @@ mod tests {
         let p2 = generate_wordsearch_with(12, 123_456, "");
         assert!(!p2.words.is_empty());
         assert!(p2.words.iter().all(|w| w.chars().all(|c| c.is_alphabetic())));
+    }
+
+    #[test]
+    fn test_bingo_is_valid_and_prints_text() {
+        use super::bingo::{generate_bingo, render_bingo_lines, validate_bingo};
+        use super::registry::{self, PuzzleKind, PuzzleRender};
+
+        let p = generate_bingo(5, 737_001);
+        assert!(validate_bingo(&p));
+
+        let doc = registry::generate(PuzzleKind::Bingo, 5, 0, 737_001);
+        let render = registry::render(PuzzleKind::Bingo, &doc, false);
+        let PuzzleRender::Text { lines } = render else {
+            panic!("bingo must render as text")
+        };
+        assert_eq!(lines.len(), 6);
+        assert!(lines.iter().all(|l| l.chars().count() <= 44));
+        assert_eq!(render_bingo_lines(&p, false).len(), 6);
     }
 
     #[test]
