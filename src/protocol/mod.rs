@@ -3,6 +3,7 @@ pub mod commands;
 pub mod custom_chars;
 pub mod decoder;
 pub mod graphics;
+pub mod math;
 pub mod status;
 
 #[cfg(test)]
@@ -168,5 +169,57 @@ mod tests {
             assert!(bank.add_glyph(CustomGlyph::new(0x21 + i as u8, "G")).is_ok());
         }
         assert!(bank.add_glyph(CustomGlyph::new(0x40, "Overflow")).is_err());
+    }
+
+    #[test]
+    fn test_typst_and_latex_math_rendering_and_compilation() {
+        use super::math::{MathSyntax, render_math_to_image};
+        use crate::document::compiler::compile_document;
+        use crate::document::model::{Document, DocumentBlock, MathBlock};
+        use crate::document::profile::PrinterProfile;
+        use crate::simulator::canvas::simulate_commands;
+
+        // Test Typst rendering
+        let typst_img = render_math_to_image(
+            MathSyntax::Typst,
+            "integral_0^infinity e^(-x^2) dif x = sqrt(pi) / 2",
+            true,
+            160,
+        )
+        .expect("Typst math render should succeed");
+        assert!(typst_img.width() > 20 && typst_img.height() > 10);
+
+        // Test LaTeX rendering
+        let latex_img = render_math_to_image(
+            MathSyntax::Latex,
+            r"x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
+            true,
+            160,
+        )
+        .expect("LaTeX math render should succeed");
+        assert!(latex_img.width() > 20 && latex_img.height() > 10);
+
+        // Test full compile + dot-matrix simulation of both math blocks
+        let doc = Document {
+            title: "Wiskunde test".into(),
+            blocks: vec![
+                DocumentBlock::Math(MathBlock {
+                    syntax: MathSyntax::Typst,
+                    formula: "e^(i pi) + 1 = 0".into(),
+                    ..Default::default()
+                }),
+                DocumentBlock::Math(MathBlock {
+                    syntax: MathSyntax::Latex,
+                    formula: r"e^{i\pi} + 1 = 0".into(),
+                    ..Default::default()
+                }),
+            ],
+            ..Default::default()
+        };
+        let profile = PrinterProfile::default();
+        let compiled = compile_document(&doc, &profile);
+        assert!(compiled.warnings.is_empty(), "Warnings: {:?}", compiled.warnings);
+        let paper = simulate_commands(&compiled.commands, &profile);
+        assert!(paper.ink.iter().any(|&v| v > 0));
     }
 }

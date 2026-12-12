@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use super::profile::LineSpacing;
 use crate::protocol::commands::FontKind;
 use crate::protocol::custom_chars::CustomGlyphBank;
-use crate::protocol::graphics::ImageProcessOptions;
+use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions};
+use crate::protocol::math::MathSyntax;
 
 pub const DOCUMENT_SCHEMA_VERSION: u32 = 1;
 
@@ -197,6 +198,41 @@ impl ImageBlock {
     }
 }
 
+/// Math formula block rendered via LaTeX or Typst into dot-matrix graphics.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MathBlock {
+    pub syntax: MathSyntax,
+    pub formula: String,
+    pub display_mode: bool,
+    pub dpi: u32,
+    /// When true, uses the natural rendered pixel width capped at the printer's max width.
+    pub auto_width: bool,
+    pub image_options: ImageProcessOptions,
+}
+
+impl Default for MathBlock {
+    fn default() -> Self {
+        Self {
+            syntax: MathSyntax::Latex,
+            formula: MathSyntax::Latex.default_formula().into(),
+            display_mode: true,
+            dpi: 180,
+            auto_width: true,
+            image_options: ImageProcessOptions {
+                density: GraphicsDensity::Single,
+                dither: DitherAlgorithm::Threshold,
+                width_dots: 190,
+                brightness: 0,
+                contrast: 20,
+                threshold: 185,
+                invert: false,
+                align: TextAlign::Center,
+                unidirectional: true,
+            },
+        }
+    }
+}
+
 /// Extensible document block enum.
 /// New features (e.g. Barcode, QR, Table) plug in cleanly as new variants.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,6 +241,7 @@ pub enum DocumentBlock {
     Text(TextBlock),
     KeyValue(KeyValueBlock),
     Image(ImageBlock),
+    Math(MathBlock),
     Divider(DividerBlock),
     Feed { lines: u8 },
     LineSpacing { spacing: LineSpacing },
@@ -218,6 +255,7 @@ impl DocumentBlock {
             Self::Text(_) => "Tekst",
             Self::KeyValue(_) => "Artikel / Regel (L+R)",
             Self::Image(_) => "Afbeelding",
+            Self::Math(_) => "Wiskundeformule",
             Self::Divider(_) => "Scheidingslijn",
             Self::Feed { .. } => "Witruimte (regels)",
             Self::LineSpacing { .. } => "Regelafstand",

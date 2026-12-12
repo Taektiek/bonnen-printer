@@ -1,12 +1,13 @@
 use eframe::egui;
 
 use crate::document::model::{
-    DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, PrinterAction, TextAlign,
-    TextBlock,
+    DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, MathBlock, PrinterAction,
+    TextAlign, TextBlock,
 };
 use crate::document::profile::{LineSpacing, PrinterProfile};
 use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_rules};
 use crate::protocol::commands::FontKind;
+use crate::protocol::math::MathSyntax;
 
 /// Result of rendering the block editor panel for one frame.
 #[derive(Default)]
@@ -49,6 +50,11 @@ pub fn show_block_editor(
         }
         if ui.button("+ Afbeelding").clicked() {
             events.request_add_image = true;
+        }
+        if ui.button("+ Formule").clicked() {
+            doc.blocks.push(DocumentBlock::Math(MathBlock::default()));
+            *selected_block = Some(doc.blocks.len() - 1);
+            events.changed = true;
         }
         if ui.button("+ Scheidingslijn").clicked() {
             doc.blocks
@@ -192,6 +198,11 @@ pub fn show_block_editor(
                                 egui::RichText::new(format!("Bestand: {}", img.name)).weak(),
                             );
                             if edit_image_block_controls(ui, idx, img) {
+                                events.changed = true;
+                            }
+                        }
+                        DocumentBlock::Math(mb) => {
+                            if edit_math_block(ui, idx, mb) {
                                 events.changed = true;
                             }
                         }
@@ -560,6 +571,162 @@ fn edit_image_block_controls(
         {
             changed = true;
         }
+    });
+
+    changed
+}
+
+fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
+    use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity};
+
+    let mut changed = false;
+
+    // Syntax selector (LaTeX / Typst) + example presets + Render button
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Syntaxis:");
+        for s in [MathSyntax::Latex, MathSyntax::Typst] {
+            if ui.selectable_label(mb.syntax == s, s.label_nl()).clicked() && mb.syntax != s {
+                let was_default = mb.formula.trim() == mb.syntax.default_formula();
+                mb.syntax = s;
+                if was_default || mb.formula.trim().is_empty() {
+                    mb.formula = s.default_formula().into();
+                }
+                changed = true;
+            }
+        }
+
+        ui.menu_button("Voorbeelden", |ui| {
+            for (name, expr) in mb.syntax.examples() {
+                if ui.button(*name).clicked() {
+                    mb.formula = (*expr).into();
+                    changed = true;
+                    ui.close_menu();
+                }
+            }
+        });
+
+        if ui
+            .small_button("↻ Render")
+            .on_hover_text("Formule direct opnieuw renderen (gebeurt ook zodra je buiten het tekstvak klikt)")
+            .clicked()
+        {
+            changed = true;
+        }
+    });
+
+    // Monospace formula input — re-renders on focus lost (smooth typing) or Shift+Enter
+    let resp = ui.add(
+        egui::TextEdit::multiline(&mut mb.formula)
+            .font(egui::TextStyle::Monospace)
+            .desired_rows(2)
+            .desired_width(f32::INFINITY)
+            .hint_text(match mb.syntax {
+                MathSyntax::Latex => r"Bijv. \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
+                MathSyntax::Typst => "Bijv. (-b plus.minus sqrt(b^2 - 4 a c)) / (2 a)",
+            }),
+    );
+    if resp.lost_focus() {
+        changed = true;
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .checkbox(&mut mb.display_mode, "Blokmodus (display)")
+            .on_hover_text("Grotere weergave (\\[...\\] in LaTeX, $ ... $ in Typst)")
+            .changed()
+        {
+            changed = true;
+        }
+        if ui
+            .checkbox(&mut mb.auto_width, "Auto-breedte")
+            .on_hover_text("Gebruik de natuurlijke breedte van de formule (tot max. papierbreedte)")
+            .changed()
+        {
+            changed = true;
+        }
+        for a in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+            if ui
+                .selectable_label(mb.image_options.align == a, a.label_nl())
+                .clicked()
+            {
+                mb.image_options.align = a;
+                changed = true;
+            }
+        }
+    });
+
+    ui.horizontal(|ui| {
+        ui.label("Grootte (DPI):");
+        if ui
+            .add(egui::Slider::new(&mut mb.dpi, 90..=320).suffix(" dpi"))
+            .changed()
+        {
+            changed = true;
+        }
+    });
+
+    if !mb.auto_width {
+        let max_w = mb.image_options.density.max_width();
+        ui.horizontal(|ui| {
+            ui.label("Breedte:");
+            if ui
+                .add(
+                    egui::Slider::new(&mut mb.image_options.width_dots, 24..=max_w)
+                        .suffix(" dots"),
+                )
+                .changed()
+            {
+                changed = true;
+            }
+        });
+    }
+
+    ui.collapsing("Geavanceerde rasteropties", |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Dichtheid:");
+            egui::ComboBox::from_id_salt(("math_density", idx))
+                .selected_text(mb.image_options.density.label_nl())
+                .show_ui(ui, |ui| {
+                    for d in [GraphicsDensity::Single, GraphicsDensity::Double] {
+                        if ui
+                            .selectable_value(&mut mb.image_options.density, d, d.label_nl())
+                            .changed()
+                        {
+                            let max_w = d.max_width();
+                            if mb.image_options.width_dots > max_w {
+                                mb.image_options.width_dots = max_w;
+                            }
+                            changed = true;
+                        }
+                    }
+                });
+        });
+
+        ui.horizontal(|ui| {
+            ui.label("Dithering:");
+            egui::ComboBox::from_id_salt(("math_dither", idx))
+                .selected_text(mb.image_options.dither.label_nl())
+                .show_ui(ui, |ui| {
+                    for alg in DitherAlgorithm::ALL {
+                        if ui
+                            .selectable_value(&mut mb.image_options.dither, alg, alg.label_nl())
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                    }
+                });
+        });
+
+        ui.horizontal(|ui| {
+            ui.label("Drempel:");
+            if ui
+                .add(egui::Slider::new(&mut mb.image_options.threshold, 40..=240))
+                .changed()
+            {
+                changed = true;
+            }
+        });
     });
 
     changed
