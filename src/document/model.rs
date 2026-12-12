@@ -1,7 +1,11 @@
+use base64::Engine;
+use image::DynamicImage;
 use serde::{Deserialize, Serialize};
 
 use super::profile::LineSpacing;
 use crate::protocol::commands::FontKind;
+use crate::protocol::custom_chars::CustomGlyphBank;
+use crate::protocol::graphics::ImageProcessOptions;
 
 pub const DOCUMENT_SCHEMA_VERSION: u32 = 1;
 
@@ -164,13 +168,43 @@ impl PrinterAction {
     }
 }
 
+/// Embedded image block (stored as base64 PNG/source bytes for portable `.bon.json` files).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageBlock {
+    pub name: String,
+    /// Base64-encoded image bytes (PNG/JPEG/BMP/etc.).
+    pub image_base64: String,
+    pub options: ImageProcessOptions,
+}
+
+impl ImageBlock {
+    pub fn from_bytes(name: impl Into<String>, raw_bytes: &[u8]) -> Result<Self, String> {
+        // Validate decodability immediately
+        image::load_from_memory(raw_bytes).map_err(|e| format!("Ongeldige afbeelding: {e}"))?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(raw_bytes);
+        Ok(Self {
+            name: name.into(),
+            image_base64: b64,
+            options: ImageProcessOptions::default(),
+        })
+    }
+
+    pub fn decode_image(&self) -> Result<DynamicImage, String> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&self.image_base64)
+            .map_err(|e| format!("Base64-fout: {e}"))?;
+        image::load_from_memory(&bytes).map_err(|e| format!("Afbeelding laden mislukt: {e}"))
+    }
+}
+
 /// Extensible document block enum.
-/// New features (e.g. Image, Barcode, QR, Table) plug in cleanly as new variants.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// New features (e.g. Barcode, QR, Table) plug in cleanly as new variants.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum DocumentBlock {
     Text(TextBlock),
     KeyValue(KeyValueBlock),
+    Image(ImageBlock),
     Divider(DividerBlock),
     Feed { lines: u8 },
     LineSpacing { spacing: LineSpacing },
@@ -183,6 +217,7 @@ impl DocumentBlock {
         match self {
             Self::Text(_) => "Tekst",
             Self::KeyValue(_) => "Artikel / Regel (L+R)",
+            Self::Image(_) => "Afbeelding",
             Self::Divider(_) => "Scheidingslijn",
             Self::Feed { .. } => "Witruimte (regels)",
             Self::LineSpacing { .. } => "Regelafstand",
@@ -193,11 +228,13 @@ impl DocumentBlock {
 }
 
 /// Top-level serializable document saved as `.bon.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     pub version: u32,
     pub title: String,
     pub blocks: Vec<DocumentBlock>,
+    #[serde(default)]
+    pub custom_chars: CustomGlyphBank,
 }
 
 impl Default for Document {
@@ -215,6 +252,7 @@ impl Default for Document {
                 },
                 ..Default::default()
             })],
+            custom_chars: CustomGlyphBank::with_examples(),
         }
     }
 }

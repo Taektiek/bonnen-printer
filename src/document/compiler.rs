@@ -1,5 +1,6 @@
 use crate::protocol::codepage::encode_text;
 use crate::protocol::commands::{FontKind, Sp300Command, encode_stream};
+use crate::protocol::graphics::{GraphicsDensity, rasterize_image};
 
 use super::model::{Document, DocumentBlock, PrinterAction, TextAlign, TextBlock};
 use super::profile::{LineSpacing, PrinterProfile};
@@ -104,7 +105,13 @@ pub fn compile_document(doc: &Document, profile: &PrinterProfile) -> CompiledDoc
     commands.push(Sp300Command::SelectInternational(
         profile.international_charset,
     ));
-    emit_line_spacing(&mut commands, profile.default_line_spacing);
+    let mut active_line_spacing = profile.default_line_spacing;
+    emit_line_spacing(&mut commands, active_line_spacing);
+
+    // Upload custom downloadable characters into printer RAM if defined
+    if !doc.custom_chars.glyphs.is_empty() {
+        commands.extend(doc.custom_chars.to_define_commands());
+    }
 
     let mut left_margin: usize = 0;
     let mut right_margin: Option<usize> = None;
@@ -256,6 +263,54 @@ pub fn compile_document(doc: &Document, profile: &PrinterProfile) -> CompiledDoc
                 has_printed_anything = true;
             }
 
+            DocumentBlock::Image(img_block) => match img_block.decode_image() {
+                Ok(dyn_img) => {
+                    let raster = rasterize_image(&dyn_img, &img_block.options);
+                    let use_uni =
+                        img_block.options.unidirectional || profile.unidirectional_for_graphics;
+
+                    // Manual p. 44: feed minimum 1 line before multi-line graphics
+                    if raster.bands.len() >= 2 && !has_printed_anything {
+                        commands.push(Sp300Command::LineFeed);
+                    }
+                    if use_uni {
+                        commands.push(Sp300Command::SetUnidirectional(true));
+                    }
+                    // 8/72-inch line feed so 8-dot graphics bands stitch seamlessly
+                    commands.push(Sp300Command::DefineLineSpacingN72(8));
+                    commands.push(Sp300Command::ApplyDefinedLineSpacing);
+
+                    for band in raster.bands {
+                        if !band.is_empty() {
+                            match raster.density {
+                                GraphicsDensity::Single => {
+                                    commands.push(Sp300Command::BitImageSingleDensity(band));
+                                }
+                                GraphicsDensity::Double => {
+                                    commands.push(Sp300Command::BitImageDoubleDensity(band));
+                                }
+                            }
+                        }
+                        commands.push(Sp300Command::LineFeed);
+                        has_printed_anything = true;
+                    }
+
+                    // Restore active line spacing and bidirectional mode
+                    emit_line_spacing(&mut commands, active_line_spacing);
+                    if use_uni {
+                        commands.push(Sp300Command::SetUnidirectional(false));
+                    }
+                }
+                Err(err) => {
+                    warnings.push(format!(
+                        "Blok {} (afbeelding '{}'): {}",
+                        block_idx + 1,
+                        img_block.name,
+                        err
+                    ));
+                }
+            },
+
             DocumentBlock::Divider(div) => {
                 let max_font_cols = profile.max_columns_for_font(active_font);
                 let eff_right = right_margin
@@ -283,6 +338,7 @@ pub fn compile_document(doc: &Document, profile: &PrinterProfile) -> CompiledDoc
             }
 
             DocumentBlock::LineSpacing { spacing } => {
+                active_line_spacing = *spacing;
                 emit_line_spacing(&mut commands, *spacing);
             }
 

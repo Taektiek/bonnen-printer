@@ -1,6 +1,8 @@
 pub mod codepage;
 pub mod commands;
+pub mod custom_chars;
 pub mod decoder;
+pub mod graphics;
 pub mod status;
 
 #[cfg(test)]
@@ -119,5 +121,52 @@ mod tests {
         assert!(ops[2].description_nl.contains("Hallo"));
         assert_eq!(ops[3].mnemonic, "<LF>");
         assert_eq!(ops[4].mnemonic, "<RS>");
+    }
+
+    #[test]
+    fn test_double_density_never_has_adjacent_horizontal_dots() {
+        use super::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions, rasterize_image};
+        use image::{DynamicImage, Rgba, RgbaImage};
+
+        // Solid black 40x16 image
+        let img = DynamicImage::ImageRgba8(RgbaImage::from_pixel(40, 16, Rgba([0, 0, 0, 255])));
+        let opts = ImageProcessOptions {
+            density: GraphicsDensity::Double,
+            dither: DitherAlgorithm::Threshold,
+            width_dots: 100,
+            ..Default::default()
+        };
+        let raster = rasterize_image(&img, &opts);
+        assert!(!raster.bands.is_empty());
+        for band in &raster.bands {
+            for pair in band.windows(2) {
+                assert_eq!(
+                    pair[0] & pair[1],
+                    0,
+                    "Double density band has horizontally overlapping dots: {:08b} & {:08b}",
+                    pair[0],
+                    pair[1]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_custom_glyph_7x9_enforces_no_adjacent_dots_and_ram_limit() {
+        use super::custom_chars::{CustomGlyph, CustomGlyphBank, MAX_CUSTOM_CHARS};
+
+        let mut g = CustomGlyph::new(b'!', "Test");
+        g.set_dot_enforced(2, 0, true);
+        assert!(g.get_dot(2, 0));
+        // Setting adjacent dot (3, 0) must clear (2, 0)
+        g.set_dot_enforced(3, 0, true);
+        assert!(!g.get_dot(2, 0));
+        assert!(g.get_dot(3, 0));
+
+        let mut bank = CustomGlyphBank::default();
+        for i in 0..MAX_CUSTOM_CHARS {
+            assert!(bank.add_glyph(CustomGlyph::new(0x21 + i as u8, "G")).is_ok());
+        }
+        assert!(bank.add_glyph(CustomGlyph::new(0x40, "Overflow")).is_err());
     }
 }
