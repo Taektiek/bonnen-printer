@@ -9,7 +9,7 @@ use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_r
 use crate::protocol::commands::FontKind;
 use crate::protocol::math::MathSyntax;
 
-/// Result of rendering the block editor panel for one frame.
+/// Result of rendering the Advanced block editor panel for one frame.
 #[derive(Default)]
 pub struct BlockEditorEvents {
     pub changed: bool,
@@ -17,7 +17,45 @@ pub struct BlockEditorEvents {
     pub request_symbol_picker_for_block: Option<usize>,
 }
 
-/// Render the left-side Dutch block-based WYSIWYG document editor.
+/// Short single-line summary for the scannable block outline list.
+fn block_summary(block: &DocumentBlock) -> String {
+    match block {
+        DocumentBlock::Text(tb) => {
+            let first = tb.text.lines().next().unwrap_or("").trim();
+            if first.is_empty() {
+                "(leeg)".into()
+            } else {
+                truncate_chars(first, 28)
+            }
+        }
+        DocumentBlock::KeyValue(kv) => {
+            truncate_chars(&format!("{} | {}", kv.left.trim(), kv.right.trim()), 28)
+        }
+        DocumentBlock::Image(img) => truncate_chars(&img.name, 26),
+        DocumentBlock::Math(mb) => {
+            format!("{} — {}", mb.syntax.label_nl(), truncate_chars(mb.formula.trim(), 20))
+        }
+        DocumentBlock::Divider(d) => d.style.label_nl().into(),
+        DocumentBlock::Feed { lines } => format!("{lines} lege regel(s)"),
+        DocumentBlock::LineSpacing { spacing } => spacing.label_nl(),
+        DocumentBlock::Margins { left, right } => format!("L:{left} R:{right}"),
+        DocumentBlock::Action { action } => action.label_nl().into(),
+    }
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let taken: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{taken}…")
+    } else {
+        taken
+    }
+}
+
+/// Render the accessible Master-Detail "Geavanceerd" block studio:
+/// 1. Compact, scannable block outline on top
+/// 2. Calm, spacious editor for ONLY the selected block below
 pub fn show_block_editor(
     ui: &mut egui::Ui,
     doc: &mut Document,
@@ -26,23 +64,27 @@ pub fn show_block_editor(
 ) -> BlockEditorEvents {
     let mut events = BlockEditorEvents::default();
 
-    ui.heading("Documentopbouw");
+    // Document title
     ui.horizontal(|ui| {
-        ui.label("Titel:");
-        if ui.text_edit_singleline(&mut doc.title).changed() {
+        ui.label(egui::RichText::new("Titel:").strong());
+        if ui
+            .add(egui::TextEdit::singleline(&mut doc.title).desired_width(f32::INFINITY))
+            .changed()
+        {
             events.changed = true;
         }
     });
 
     ui.add_space(4.0);
-    ui.label(egui::RichText::new("Blok toevoegen:").strong());
+
+    // Clean, progressive-disclosure Add Block toolbar
     ui.horizontal_wrapped(|ui| {
         if ui.button("+ Tekst").clicked() {
             doc.blocks.push(DocumentBlock::Text(TextBlock::default()));
             *selected_block = Some(doc.blocks.len() - 1);
             events.changed = true;
         }
-        if ui.button("+ Artikel (L+R)").clicked() {
+        if ui.button("+ Artikel").clicked() {
             doc.blocks
                 .push(DocumentBlock::KeyValue(KeyValueBlock::default()));
             *selected_block = Some(doc.blocks.len() - 1);
@@ -58,276 +100,168 @@ pub fn show_block_editor(
             *selected_block = Some(doc.blocks.len() - 1);
             events.changed = true;
         }
-        if ui.button("+ Scheidingslijn").clicked() {
+        if ui.button("+ Lijn").clicked() {
             doc.blocks
                 .push(DocumentBlock::Divider(DividerBlock::default()));
             *selected_block = Some(doc.blocks.len() - 1);
             events.changed = true;
         }
-        if ui.button("+ Witruimte").clicked() {
-            doc.blocks.push(DocumentBlock::Feed { lines: 2 });
-            *selected_block = Some(doc.blocks.len() - 1);
-            events.changed = true;
-        }
-        if ui.button("+ Regelafstand").clicked() {
-            doc.blocks.push(DocumentBlock::LineSpacing {
-                spacing: LineSpacing::OneSixth,
-            });
-            *selected_block = Some(doc.blocks.len() - 1);
-            events.changed = true;
-        }
-        if ui.button("+ Marges").clicked() {
-            doc.blocks.push(DocumentBlock::Margins {
-                left: 0,
-                right: profile.columns_7x9 as u8,
-            });
-            *selected_block = Some(doc.blocks.len() - 1);
-            events.changed = true;
-        }
-        if ui.button("+ Actie").clicked() {
-            doc.blocks.push(DocumentBlock::Action {
-                action: PrinterAction::Buzzer,
-            });
-            *selected_block = Some(doc.blocks.len() - 1);
-            events.changed = true;
-        }
+        ui.menu_button("+ Meer", |ui| {
+            if ui.button("Witruimte (regels)").clicked() {
+                doc.blocks.push(DocumentBlock::Feed { lines: 2 });
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+            if ui.button("Regelafstand").clicked() {
+                doc.blocks.push(DocumentBlock::LineSpacing {
+                    spacing: LineSpacing::OneSixth,
+                });
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+            if ui.button("Marges instellen").clicked() {
+                doc.blocks.push(DocumentBlock::Margins {
+                    left: 0,
+                    right: profile.columns_7x9 as u8,
+                });
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+            if ui.button("Printeractie (zoemer / snijden)").clicked() {
+                doc.blocks.push(DocumentBlock::Action {
+                    action: PrinterAction::Buzzer,
+                });
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+        });
     });
 
     ui.separator();
 
+    // Ensure selection is valid
+    if let Some(sel) = *selected_block {
+        if sel >= doc.blocks.len() {
+            *selected_block = doc.blocks.len().checked_sub(1);
+        }
+    } else if !doc.blocks.is_empty() {
+        *selected_block = Some(0);
+    }
+
+    // Keyboard shortcut: Alt+Up / Alt+Down to reorder selected block
     let mut move_up: Option<usize> = None;
     let mut move_down: Option<usize> = None;
     let mut duplicate_idx: Option<usize> = None;
     let mut delete_idx: Option<usize> = None;
 
-    let block_count = doc.blocks.len();
+    if let Some(sel) = *selected_block {
+        if ui.input(|i| i.modifiers.alt && i.key_pressed(egui::Key::ArrowUp)) && sel > 0 {
+            move_up = Some(sel);
+        } else if ui.input(|i| i.modifiers.alt && i.key_pressed(egui::Key::ArrowDown))
+            && sel + 1 < doc.blocks.len()
+        {
+            move_down = Some(sel);
+        }
+    }
 
+    // 1. MASTER: Compact scannable block outline
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(format!("Blokken ({})", doc.blocks.len())).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.weak("Alt+↑/↓ verplaatsen");
+        });
+    });
+
+    let block_count = doc.blocks.len();
     egui::ScrollArea::vertical()
-        .id_salt("block_editor_scroll")
+        .id_salt("block_outline_scroll")
+        .max_height(210.0)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if doc.blocks.is_empty() {
-                ui.weak("Nog geen blokken. Klik hierboven om een tekst- of afbeeldingsblok toe te voegen.");
+                ui.weak("Nog geen blokken. Gebruik de knoppen hierboven om te beginnen.");
             }
-
             for idx in 0..block_count {
                 let is_selected = *selected_block == Some(idx);
-                let frame = egui::Frame::group(ui.style())
+                let frame = egui::Frame::NONE
                     .fill(if is_selected {
-                        ui.visuals().selection.bg_fill.linear_multiply(0.18)
-                    } else {
+                        ui.visuals().selection.bg_fill.linear_multiply(0.24)
+                    } else if idx % 2 == 1 {
                         ui.visuals().faint_bg_color
+                    } else {
+                        egui::Color32::TRANSPARENT
                     })
                     .stroke(if is_selected {
                         egui::Stroke::new(1.5_f32, ui.visuals().selection.bg_fill)
                     } else {
-                        ui.visuals().widgets.noninteractive.bg_stroke
-                    });
+                        egui::Stroke::NONE
+                    })
+                    .corner_radius(4.0)
+                    .inner_margin(egui::Margin::symmetric(6, 4));
 
-                ui.push_id(("block_card", idx), |ui| {
-                frame.show(ui, |ui| {
-                    // Block header row
-                    ui.horizontal(|ui| {
-                        let header_label =
-                            format!("#{} — {}", idx + 1, doc.blocks[idx].title_nl());
-                        if ui
-                            .selectable_label(is_selected, egui::RichText::new(header_label).strong())
-                            .clicked()
-                        {
-                            *selected_block = Some(idx);
-                        }
-
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("×").on_hover_text("Verwijderen").clicked() {
-                                delete_idx = Some(idx);
-                            }
-                            if ui.small_button("Kopie").on_hover_text("Dupliceren").clicked() {
-                                duplicate_idx = Some(idx);
+                ui.push_id(("outline_row", idx), |ui| {
+                    frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let title = format!("#{} {}", idx + 1, doc.blocks[idx].title_nl());
+                            let summary = block_summary(&doc.blocks[idx]);
+                            let row_resp = ui.selectable_label(
+                                is_selected,
+                                egui::RichText::new(title).strong(),
+                            );
+                            if row_resp.clicked() {
+                                *selected_block = Some(idx);
                             }
                             if ui
-                                .add_enabled(idx + 1 < block_count, egui::Button::new("↓").small())
-                                .on_hover_text("Omlaag verplaatsen")
+                                .add(egui::Label::new(egui::RichText::new(summary).weak()).sense(egui::Sense::click()))
                                 .clicked()
                             {
-                                move_down = Some(idx);
+                                *selected_block = Some(idx);
                             }
-                            if ui
-                                .add_enabled(idx > 0, egui::Button::new("↑").small())
-                                .on_hover_text("Omhoog verplaatsen")
-                                .clicked()
-                            {
-                                move_up = Some(idx);
-                            }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("×").on_hover_text("Verwijderen").clicked()
+                                    {
+                                        delete_idx = Some(idx);
+                                    }
+                                    if ui
+                                        .small_button("Kopie")
+                                        .on_hover_text("Dupliceren")
+                                        .clicked()
+                                    {
+                                        duplicate_idx = Some(idx);
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            idx + 1 < block_count,
+                                            egui::Button::new("↓").small(),
+                                        )
+                                        .on_hover_text("Omlaag verplaatsen (Alt+↓)")
+                                        .clicked()
+                                    {
+                                        move_down = Some(idx);
+                                    }
+                                    if ui
+                                        .add_enabled(idx > 0, egui::Button::new("↑").small())
+                                        .on_hover_text("Omhoog verplaatsen (Alt+↑)")
+                                        .clicked()
+                                    {
+                                        move_up = Some(idx);
+                                    }
+                                },
+                            );
                         });
                     });
-
-                    ui.add_space(2.0);
-
-                    // Block body editor
-                    match &mut doc.blocks[idx] {
-                        DocumentBlock::Text(tb) => {
-                            if edit_text_block(ui, idx, tb, &mut events) {
-                                events.changed = true;
-                            }
-                        }
-                        DocumentBlock::KeyValue(kv) => {
-                            ui.horizontal(|ui| {
-                                ui.label("Links:");
-                                if ui.text_edit_singleline(&mut kv.left).changed() {
-                                    events.changed = true;
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label("Rechts:");
-                                if ui.text_edit_singleline(&mut kv.right).changed() {
-                                    events.changed = true;
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label("Opvulteken:");
-                                for (label, ch) in [("Spatie", ' '), ("Punt (.)", '.'), ("Streep (-)", '-')] {
-                                    if ui.selectable_label(kv.fill_char == ch, label).clicked() {
-                                        kv.fill_char = ch;
-                                        events.changed = true;
-                                    }
-                                }
-                                if ui.checkbox(&mut kv.emphasized, "Vet").changed() {
-                                    events.changed = true;
-                                }
-                            });
-                        }
-                        DocumentBlock::Image(img) => {
-                            ui.label(
-                                egui::RichText::new(format!("Bestand: {}", img.name)).weak(),
-                            );
-                            if edit_image_block_controls(ui, idx, img) {
-                                events.changed = true;
-                            }
-                        }
-                        DocumentBlock::Math(mb) => {
-                            if edit_math_block(ui, idx, mb) {
-                                events.changed = true;
-                            }
-                        }
-                        DocumentBlock::Divider(div) => {
-                            ui.horizontal(|ui| {
-                                ui.label("Stijl:");
-                                egui::ComboBox::from_id_salt(("div_style", idx))
-                                    .selected_text(div.style.label_nl())
-                                    .show_ui(ui, |ui| {
-                                        for s in DividerStyle::ALL {
-                                            if ui
-                                                .selectable_value(&mut div.style, s, s.label_nl())
-                                                .changed()
-                                            {
-                                                events.changed = true;
-                                            }
-                                        }
-                                    });
-                                if ui.checkbox(&mut div.emphasized, "Vet").changed() {
-                                    events.changed = true;
-                                }
-                            });
-                        }
-                        DocumentBlock::Feed { lines } => {
-                            ui.horizontal(|ui| {
-                                ui.label("Aantal lege regels:");
-                                if ui.add(egui::Slider::new(lines, 1..=20)).changed() {
-                                    events.changed = true;
-                                }
-                            });
-                        }
-                        DocumentBlock::LineSpacing { spacing } => {
-                            ui.horizontal(|ui| {
-                                ui.label("Afstand:");
-                                egui::ComboBox::from_id_salt(("spacing", idx))
-                                    .selected_text(spacing.label_nl())
-                                    .show_ui(ui, |ui| {
-                                        let presets = [
-                                            LineSpacing::OneSixth,
-                                            LineSpacing::OneEighth,
-                                            LineSpacing::OneTwelfth,
-                                            LineSpacing::SevenSeventySeconds,
-                                            LineSpacing::CustomN72(12),
-                                        ];
-                                        for p in presets {
-                                            let selected = std::mem::discriminant(spacing)
-                                                == std::mem::discriminant(&p);
-                                            if ui.selectable_label(selected, p.label_nl()).clicked()
-                                            {
-                                                *spacing = p;
-                                                events.changed = true;
-                                            }
-                                        }
-                                    });
-                                if let LineSpacing::CustomN72(n) = spacing {
-                                    if ui
-                                        .add(egui::DragValue::new(n).range(1..=85).suffix("/72\""))
-                                        .changed()
-                                    {
-                                        events.changed = true;
-                                    }
-                                }
-                            });
-                        }
-                        DocumentBlock::Margins { left, right } => {
-                            let max_c = profile.columns_7x9 as u8;
-                            ui.horizontal(|ui| {
-                                ui.label("Links:");
-                                if ui
-                                    .add(egui::DragValue::new(left).range(0..=max_c.saturating_sub(2)))
-                                    .changed()
-                                {
-                                    if *right < *left + 2 {
-                                        *right = (*left + 2).min(max_c);
-                                    }
-                                    events.changed = true;
-                                }
-                                ui.label("Rechts:");
-                                if ui
-                                    .add(egui::DragValue::new(right).range(2..=max_c))
-                                    .changed()
-                                {
-                                    if *left + 2 > *right {
-                                        *left = right.saturating_sub(2);
-                                    }
-                                    events.changed = true;
-                                }
-                            });
-                        }
-                        DocumentBlock::Action { action } => {
-                            ui.horizontal(|ui| {
-                                ui.label("Actie:");
-                                egui::ComboBox::from_id_salt(("action", idx))
-                                    .selected_text(action.label_nl())
-                                    .show_ui(ui, |ui| {
-                                        let choices = [
-                                            PrinterAction::Buzzer,
-                                            PrinterAction::FormFeed,
-                                            PrinterAction::AutoCut { partial: true },
-                                            PrinterAction::AutoCut { partial: false },
-                                            PrinterAction::CashDrawer1,
-                                            PrinterAction::CashDrawer2,
-                                        ];
-                                        for c in choices {
-                                            if ui
-                                                .selectable_value(action, c.clone(), c.label_nl())
-                                                .changed()
-                                            {
-                                                events.changed = true;
-                                            }
-                                        }
-                                    });
-                            });
-                        }
-                    }
                 });
-                });
-                ui.add_space(4.0);
             }
         });
 
-    // Apply list mutations safely after iteration
+    // Apply list mutations safely before rendering Detail pane
     if let Some(i) = move_up {
         doc.blocks.swap(i, i - 1);
         *selected_block = Some(i - 1);
@@ -343,8 +277,225 @@ pub fn show_block_editor(
         events.changed = true;
     } else if let Some(i) = delete_idx {
         doc.blocks.remove(i);
-        *selected_block = None;
+        *selected_block = if doc.blocks.is_empty() {
+            None
+        } else {
+            Some(i.min(doc.blocks.len() - 1))
+        };
         events.changed = true;
+    }
+
+    ui.separator();
+
+    // 2. DETAIL: Calm, spacious editor for ONLY the selected block
+    if let Some(idx) = *selected_block {
+        if let Some(block) = doc.blocks.get_mut(idx) {
+            ui.label(
+                egui::RichText::new(format!("Bewerken: #{} — {}", idx + 1, block.title_nl()))
+                    .strong(),
+            );
+            ui.add_space(4.0);
+
+            egui::ScrollArea::vertical()
+                .id_salt("selected_block_detail_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.push_id(("block_detail", idx), |ui| {
+                        egui::Frame::group(ui.style())
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| match block {
+                                DocumentBlock::Text(tb) => {
+                                    if edit_text_block(ui, idx, tb, &mut events) {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::KeyValue(kv) => {
+                                    ui.label("Linker kolom:");
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::singleline(&mut kv.left)
+                                                .desired_width(f32::INFINITY),
+                                        )
+                                        .changed()
+                                    {
+                                        events.changed = true;
+                                    }
+                                    ui.label("Rechter kolom:");
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::singleline(&mut kv.right)
+                                                .desired_width(f32::INFINITY),
+                                        )
+                                        .changed()
+                                    {
+                                        events.changed = true;
+                                    }
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Opvulteken:");
+                                        for (label, ch) in [
+                                            ("Spatie", ' '),
+                                            ("Punt (.)", '.'),
+                                            ("Streep (-)", '-'),
+                                        ] {
+                                            if ui
+                                                .selectable_label(kv.fill_char == ch, label)
+                                                .clicked()
+                                            {
+                                                kv.fill_char = ch;
+                                                events.changed = true;
+                                            }
+                                        }
+                                        if ui.checkbox(&mut kv.emphasized, "Vet").changed() {
+                                            events.changed = true;
+                                        }
+                                    });
+                                }
+                                DocumentBlock::Image(img) => {
+                                    ui.label(
+                                        egui::RichText::new(format!("Bestand: {}", img.name))
+                                            .weak(),
+                                    );
+                                    if edit_image_block_controls(ui, idx, img) {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::Math(mb) => {
+                                    if edit_math_block(ui, idx, mb) {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::Divider(div) => {
+                                    ui.horizontal(|ui| {
+                                        ui.label("Stijl:");
+                                        egui::ComboBox::from_id_salt(("div_style", idx))
+                                            .selected_text(div.style.label_nl())
+                                            .show_ui(ui, |ui| {
+                                                for s in DividerStyle::ALL {
+                                                    if ui
+                                                        .selectable_value(
+                                                            &mut div.style,
+                                                            s,
+                                                            s.label_nl(),
+                                                        )
+                                                        .changed()
+                                                    {
+                                                        events.changed = true;
+                                                    }
+                                                }
+                                            });
+                                        if ui.checkbox(&mut div.emphasized, "Vet").changed() {
+                                            events.changed = true;
+                                        }
+                                    });
+                                }
+                                DocumentBlock::Feed { lines } => {
+                                    ui.horizontal(|ui| {
+                                        ui.label("Aantal lege regels:");
+                                        if ui.add(egui::Slider::new(lines, 1..=20)).changed() {
+                                            events.changed = true;
+                                        }
+                                    });
+                                }
+                                DocumentBlock::LineSpacing { spacing } => {
+                                    ui.horizontal(|ui| {
+                                        ui.label("Afstand:");
+                                        egui::ComboBox::from_id_salt(("spacing", idx))
+                                            .selected_text(spacing.label_nl())
+                                            .show_ui(ui, |ui| {
+                                                let presets = [
+                                                    LineSpacing::OneSixth,
+                                                    LineSpacing::OneEighth,
+                                                    LineSpacing::OneTwelfth,
+                                                    LineSpacing::SevenSeventySeconds,
+                                                    LineSpacing::CustomN72(12),
+                                                ];
+                                                for p in presets {
+                                                    let selected = std::mem::discriminant(spacing)
+                                                        == std::mem::discriminant(&p);
+                                                    if ui
+                                                        .selectable_label(selected, p.label_nl())
+                                                        .clicked()
+                                                    {
+                                                        *spacing = p;
+                                                        events.changed = true;
+                                                    }
+                                                }
+                                            });
+                                        if let LineSpacing::CustomN72(n) = spacing {
+                                            if ui
+                                                .add(
+                                                    egui::DragValue::new(n)
+                                                        .range(1..=85)
+                                                        .suffix("/72\""),
+                                                )
+                                                .changed()
+                                            {
+                                                events.changed = true;
+                                            }
+                                        }
+                                    });
+                                }
+                                DocumentBlock::Margins { left, right } => {
+                                    let max_c = profile.columns_7x9 as u8;
+                                    ui.horizontal(|ui| {
+                                        ui.label("Links:");
+                                        if ui
+                                            .add(
+                                                egui::DragValue::new(left)
+                                                    .range(0..=max_c.saturating_sub(2)),
+                                            )
+                                            .changed()
+                                        {
+                                            if *right < *left + 2 {
+                                                *right = (*left + 2).min(max_c);
+                                            }
+                                            events.changed = true;
+                                        }
+                                        ui.label("Rechts:");
+                                        if ui
+                                            .add(egui::DragValue::new(right).range(2..=max_c))
+                                            .changed()
+                                        {
+                                            if *left + 2 > *right {
+                                                *left = right.saturating_sub(2);
+                                            }
+                                            events.changed = true;
+                                        }
+                                    });
+                                }
+                                DocumentBlock::Action { action } => {
+                                    ui.horizontal(|ui| {
+                                        ui.label("Actie:");
+                                        egui::ComboBox::from_id_salt(("action", idx))
+                                            .selected_text(action.label_nl())
+                                            .show_ui(ui, |ui| {
+                                                let choices = [
+                                                    PrinterAction::Buzzer,
+                                                    PrinterAction::FormFeed,
+                                                    PrinterAction::AutoCut { partial: true },
+                                                    PrinterAction::AutoCut { partial: false },
+                                                    PrinterAction::CashDrawer1,
+                                                    PrinterAction::CashDrawer2,
+                                                ];
+                                                for c in choices {
+                                                    if ui
+                                                        .selectable_value(
+                                                            action,
+                                                            c.clone(),
+                                                            c.label_nl(),
+                                                        )
+                                                        .changed()
+                                                    {
+                                                        events.changed = true;
+                                                    }
+                                                }
+                                            });
+                                    });
+                                }
+                            });
+                    });
+                });
+        }
     }
 
     events
@@ -360,7 +511,7 @@ fn edit_text_block(
 
     let edit_resp = ui.add(
         egui::TextEdit::multiline(&mut tb.text)
-            .desired_rows(2)
+            .desired_rows(4)
             .desired_width(f32::INFINITY)
             .hint_text("Typ hier uw tekst..."),
     );
@@ -368,11 +519,32 @@ fn edit_text_block(
         changed = true;
     }
 
-    // Font + Alignment + Symbol picker row
+    ui.add_space(4.0);
+
+    // Alignment & Symbol picker
     ui.horizontal_wrapped(|ui| {
+        ui.label("Uitlijning:");
+        for a in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+            if ui.selectable_label(tb.align == a, a.label_nl()).clicked() {
+                tb.align = a;
+                changed = true;
+            }
+        }
+        if ui
+            .small_button("Ω Symbolen")
+            .on_hover_text("Speciale tekens of kaderlijnen invoegen")
+            .clicked()
+        {
+            events.request_symbol_picker_for_block = Some(idx);
+        }
+    });
+
+    // Font selector
+    ui.horizontal(|ui| {
+        ui.label("Lettertype:");
         egui::ComboBox::from_id_salt(("font", idx))
             .selected_text(tb.font.label_nl())
-            .width(155.0)
+            .width(200.0)
             .show_ui(ui, |ui| {
                 for f in [
                     FontKind::Font7x9HalfDot,
@@ -384,22 +556,10 @@ fn edit_text_block(
                     }
                 }
             });
-
-        for a in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
-            if ui.selectable_label(tb.align == a, a.label_nl()).clicked() {
-                tb.align = a;
-                changed = true;
-            }
-        }
-
-        if ui
-            .small_button("Ω Symbolen")
-            .on_hover_text("Speciale tekens of kaderlijnen invoegen")
-            .clicked()
-        {
-            events.request_symbol_picker_for_block = Some(idx);
-        }
     });
+
+    ui.add_space(2.0);
+    ui.label(egui::RichText::new("Opmaak (SP300-stijlen):").strong());
 
     // Style checkboxes with SP300 hardware constraint enforcement & tooltips
     ui.horizontal_wrapped(|ui| {
@@ -481,24 +641,28 @@ fn edit_image_block_controls(
 
     let mut changed = false;
 
+    let max_w = img.options.density.max_width();
     ui.horizontal(|ui| {
-        ui.label("Dichtheid:");
-        egui::ComboBox::from_id_salt(("img_density", idx))
-            .selected_text(img.options.density.label_nl())
-            .show_ui(ui, |ui| {
-                for d in [GraphicsDensity::Single, GraphicsDensity::Double] {
-                    if ui
-                        .selectable_value(&mut img.options.density, d, d.label_nl())
-                        .changed()
-                    {
-                        let max_w = d.max_width();
-                        if img.options.width_dots > max_w {
-                            img.options.width_dots = max_w;
-                        }
-                        changed = true;
-                    }
-                }
-            });
+        ui.label("Breedte:");
+        if ui
+            .add(egui::Slider::new(&mut img.options.width_dots, 16..=max_w).suffix(" dots"))
+            .changed()
+        {
+            changed = true;
+        }
+    });
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Uitlijning:");
+        for a in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+            if ui
+                .selectable_label(img.options.align == a, a.label_nl())
+                .clicked()
+            {
+                img.options.align = a;
+                changed = true;
+            }
+        }
     });
 
     ui.horizontal(|ui| {
@@ -517,64 +681,65 @@ fn edit_image_block_controls(
             });
     });
 
-    let max_w = img.options.density.max_width();
-    ui.horizontal(|ui| {
-        ui.label("Breedte:");
-        if ui
-            .add(egui::Slider::new(&mut img.options.width_dots, 16..=max_w).suffix(" dots"))
-            .changed()
-        {
-            changed = true;
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label("Helderheid:");
-        if ui
-            .add(egui::Slider::new(&mut img.options.brightness, -100..=100))
-            .changed()
-        {
-            changed = true;
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label("Contrast:");
-        if ui
-            .add(egui::Slider::new(&mut img.options.contrast, -100..=100))
-            .changed()
-        {
-            changed = true;
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label("Drempel:");
-        if ui
-            .add(egui::Slider::new(&mut img.options.threshold, 0..=255))
-            .changed()
-        {
-            changed = true;
-        }
-    });
-
-    ui.horizontal_wrapped(|ui| {
-        for a in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+    ui.collapsing("Beeld- & rasterinstellingen", |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Dichtheid:");
+            egui::ComboBox::from_id_salt(("img_density", idx))
+                .selected_text(img.options.density.label_nl())
+                .show_ui(ui, |ui| {
+                    for d in [GraphicsDensity::Single, GraphicsDensity::Double] {
+                        if ui
+                            .selectable_value(&mut img.options.density, d, d.label_nl())
+                            .changed()
+                        {
+                            let max_w = d.max_width();
+                            if img.options.width_dots > max_w {
+                                img.options.width_dots = max_w;
+                            }
+                            changed = true;
+                        }
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            ui.label("Helderheid:");
             if ui
-                .selectable_label(img.options.align == a, a.label_nl())
-                .clicked()
+                .add(egui::Slider::new(&mut img.options.brightness, -100..=100))
+                .changed()
             {
-                img.options.align = a;
                 changed = true;
             }
-        }
-        if ui.checkbox(&mut img.options.invert, "Inverteren").changed() {
-            changed = true;
-        }
-        if ui
-            .checkbox(&mut img.options.unidirectional, "Unidirectioneel")
-            .on_hover_text("Strakkere verticale uitlijning voor afbeeldingen (ESC U 1)")
-            .changed()
-        {
-            changed = true;
-        }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Contrast:");
+            if ui
+                .add(egui::Slider::new(&mut img.options.contrast, -100..=100))
+                .changed()
+            {
+                changed = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Drempel:");
+            if ui
+                .add(egui::Slider::new(&mut img.options.threshold, 0..=255))
+                .changed()
+            {
+                changed = true;
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.checkbox(&mut img.options.invert, "Inverteren").changed() {
+                changed = true;
+            }
+            if ui
+                .checkbox(&mut img.options.unidirectional, "Unidirectioneel")
+                .on_hover_text("Strakkere verticale uitlijning voor afbeeldingen (ESC U 1)")
+                .changed()
+            {
+                changed = true;
+            }
+        });
     });
 
     changed
@@ -585,10 +750,9 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
 
     let mut changed = false;
 
-    // Syntax selector (LaTeX / Typst) + example presets + Render button
     ui.horizontal_wrapped(|ui| {
         ui.label("Syntaxis:");
-        for s in [MathSyntax::Latex, MathSyntax::Typst] {
+        for s in [MathSyntax::Typst, MathSyntax::Latex] {
             if ui.selectable_label(mb.syntax == s, s.label_nl()).clicked() && mb.syntax != s {
                 let was_default = mb.formula.trim() == mb.syntax.default_formula();
                 mb.syntax = s;
@@ -611,18 +775,17 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
 
         if ui
             .small_button("↻ Render")
-            .on_hover_text("Formule direct opnieuw renderen (gebeurt ook zodra je buiten het tekstvak klikt)")
+            .on_hover_text("Formule direct opnieuw renderen")
             .clicked()
         {
             changed = true;
         }
     });
 
-    // Monospace formula input — background worker renders asynchronously so typing stays instant
     let resp = ui.add(
         egui::TextEdit::multiline(&mut mb.formula)
             .font(egui::TextStyle::Monospace)
-            .desired_rows(2)
+            .desired_rows(3)
             .desired_width(f32::INFINITY)
             .hint_text(match mb.syntax {
                 MathSyntax::Latex => r"Bijv. \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",

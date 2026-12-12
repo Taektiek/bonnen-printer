@@ -16,11 +16,40 @@ use super::inspector::{InspectorCache, InspectorTab, show_inspector_panel};
 use super::preview::PreviewState;
 use super::printer_panel::{PrinterPanelState, show_printer_panel};
 use super::settings_window::show_settings_window;
+use super::simple_workspace::show_simple_workspace;
 use super::symbol_picker::show_symbol_picker_window;
+use super::theme::{UiPreferences, apply_accessible_style};
 use super::worker::PreviewWorker;
 
 /// Debounce delay before dispatching a background preview re-render while typing.
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(140);
+
+/// Extensible top-level workspaces.
+/// Add future workspaces (e.g. Labels, Sjablonenbibliotheek, Serie-afdrukken) as new variants here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorkspaceId {
+    Simple,
+    #[default]
+    Advanced,
+}
+
+impl WorkspaceId {
+    pub const ALL: [WorkspaceId; 2] = [Self::Simple, Self::Advanced];
+
+    pub fn label_nl(self) -> &'static str {
+        match self {
+            Self::Simple => "Eenvoudig",
+            Self::Advanced => "Geavanceerd",
+        }
+    }
+
+    pub fn tooltip_nl(self) -> &'static str {
+        match self {
+            Self::Simple => "Rustige, overzichtelijke weergave voor snel typen en afdrukken",
+            Self::Advanced => "Volledige blokken-editor met alle Star SP300-stijlen en opties",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum RightTab {
@@ -31,6 +60,10 @@ enum RightTab {
 }
 
 pub struct BonnenPrinterApp {
+    pub workspace: WorkspaceId,
+    pub ui_prefs: UiPreferences,
+    style_dirty: bool,
+
     pub doc: Document,
     pub profile: PrinterProfile,
     pub compiled: CompiledDocument,
@@ -56,6 +89,9 @@ pub struct BonnenPrinterApp {
 impl BonnenPrinterApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_system_fallback_fonts(&cc.egui_ctx);
+        let ui_prefs = UiPreferences::default();
+        apply_accessible_style(&cc.egui_ctx, &ui_prefs);
+
         let doc = template_kassabon();
         let profile = PrinterProfile::default();
         let compiled = CompiledDocument {
@@ -67,6 +103,9 @@ impl BonnenPrinterApp {
         worker.submit(1, doc.clone(), profile.clone());
 
         Self {
+            workspace: WorkspaceId::Advanced,
+            ui_prefs,
+            style_dirty: false,
             doc,
             profile,
             compiled,
@@ -88,13 +127,11 @@ impl BonnenPrinterApp {
         }
     }
 
-    /// Schedule a debounced background recompile/re-render (returns immediately so UI never lags).
     pub fn schedule_recompile(&mut self) {
         self.pending_revision += 1;
         self.dirty_since = Some(Instant::now());
     }
 
-    /// Dispatch a background recompile immediately (e.g. when loading a file or template).
     pub fn dispatch_recompile_now(&mut self) {
         self.pending_revision += 1;
         self.dirty_since = None;
@@ -103,7 +140,6 @@ impl BonnenPrinterApp {
             .submit(self.pending_revision, self.doc.clone(), self.profile.clone());
     }
 
-    /// Ensure `self.compiled` reflects the latest edits before printing or exporting `.prn`.
     fn ensure_compiled_fresh(&mut self) {
         if self.completed_revision < self.pending_revision {
             self.compiled = compile_document(&self.doc, &self.profile);
@@ -122,6 +158,55 @@ impl BonnenPrinterApp {
         };
         self.dispatch_recompile_now();
         self.status_message = format!("Sjabloon '{name}' geladen.");
+    }
+
+    fn handle_open(&mut self) {
+        if let Some(path) = pick_open_file("Document openen", "Bonnen-document", &["json"]) {
+            match std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|s| Document::from_json(&s).map_err(|e| e.to_string()))
+            {
+                Ok(loaded) => {
+                    self.doc = loaded;
+                    self.selected_block = if self.doc.blocks.is_empty() {
+                        None
+                    } else {
+                        Some(0)
+                    };
+                    self.dispatch_recompile_now();
+                    self.status_message = format!("Geopend: {}", path.display());
+                }
+                Err(e) => {
+                    self.status_message = format!("Openen mislukt: {e}");
+                }
+            }
+        }
+    }
+
+    fn handle_save(&mut self) {
+        if let Some(path) = pick_save_file("Document opslaan", "bon.bon.json") {
+            match self
+                .doc
+                .to_json_pretty()
+                .map_err(|e| e.to_string())
+                .and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string()))
+            {
+                Ok(()) => {
+                    self.status_message = format!("Opgeslagen: {}", path.display());
+                }
+                Err(e) => {
+                    self.status_message = format!("Opslaan mislukt: {e}");
+                }
+            }
+        }
+    }
+
+    fn handle_print(&mut self) {
+        self.ensure_compiled_fresh();
+        match self.printer_state.send_bytes(&self.compiled.bytes) {
+            Ok(msg) => self.status_message = msg,
+            Err(e) => self.status_message = format!("Afdrukfout: {e}"),
+        }
     }
 
     fn handle_add_image(&mut self) {
@@ -174,6 +259,31 @@ impl BonnenPrinterApp {
 
 impl eframe::App for BonnenPrinterApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.style_dirty {
+            apply_accessible_style(ctx, &self.ui_prefs);
+            self.style_dirty = false;
+        }
+
+        // Global keyboard shortcuts (Ctrl+P / S / O / N)
+        let (do_print, do_save, do_open, do_new) = ctx.input(|i| {
+            let ctrl = i.modifiers.command;
+            (
+                ctrl && i.key_pressed(egui::Key::P),
+                ctrl && i.key_pressed(egui::Key::S),
+                ctrl && i.key_pressed(egui::Key::O),
+                ctrl && i.key_pressed(egui::Key::N),
+            )
+        });
+        if do_print {
+            self.handle_print();
+        } else if do_save {
+            self.handle_save();
+        } else if do_open {
+            self.handle_open();
+        } else if do_new {
+            self.load_template(Document::default(), "Leeg document");
+        }
+
         // 1. Poll completed background render (non-blocking)
         if let Some(result) = self.worker.poll_latest() {
             if result.revision >= self.completed_revision {
@@ -201,220 +311,290 @@ impl eframe::App for BonnenPrinterApp {
                     self.profile.clone(),
                 );
             } else {
-                // Wake up right when debounce expires (no busy-looping!)
                 ctx.request_repaint_after(PREVIEW_DEBOUNCE - elapsed);
             }
         }
 
         let is_updating = self.completed_revision < self.pending_revision;
 
-        // Top menu bar (Dutch)
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                ui.label(egui::RichText::new("Bonnen-printer (Star SP300)").strong());
-                ui.separator();
-
-                if ui.button("Nieuw").clicked() {
-                    self.load_template(Document::default(), "Leeg document");
-                }
-                if ui.button("Openen").clicked() {
-                    if let Some(path) =
-                        pick_open_file("Document openen", "Bonnen-document", &["json"])
-                    {
-                        match std::fs::read_to_string(&path)
-                            .map_err(|e| e.to_string())
-                            .and_then(|s| Document::from_json(&s).map_err(|e| e.to_string()))
-                        {
-                            Ok(loaded) => {
-                                self.doc = loaded;
-                                self.selected_block = if self.doc.blocks.is_empty() {
-                                    None
-                                } else {
-                                    Some(0)
-                                };
-                                self.dispatch_recompile_now();
-                                self.status_message = format!("Geopend: {}", path.display());
-                            }
-                            Err(e) => {
-                                self.status_message = format!("Openen mislukt: {e}");
-                            }
-                        }
-                    }
-                }
-                if ui.button("Opslaan").clicked() {
-                    if let Some(path) = pick_save_file("Document opslaan", "bon.bon.json") {
-                        match self
-                            .doc
-                            .to_json_pretty()
-                            .map_err(|e| e.to_string())
-                            .and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string()))
-                        {
-                            Ok(()) => {
-                                self.status_message = format!("Opgeslagen: {}", path.display());
-                            }
-                            Err(e) => {
-                                self.status_message = format!("Opslaan mislukt: {e}");
-                            }
-                        }
-                    }
-                }
-
-                ui.menu_button("Sjablonen", |ui| {
-                    if ui.button("Kassabon (voorbeeld)").clicked() {
-                        self.load_template(template_kassabon(), "Kassabon");
-                        ui.close_menu();
-                    }
-                    if ui.button("SP300 Stijltest (alle stijlen + afbeelding)").clicked() {
-                        self.load_template(template_stijltest(), "SP300 Stijltest");
-                        ui.close_menu();
-                    }
-                    if ui.button("Melding / Banner").clicked() {
-                        self.load_template(template_banner(), "Melding / Banner");
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if ui.button("+ Voorbeeldafbeelding invoegen").clicked() {
-                        self.doc
-                            .blocks
-                            .push(DocumentBlock::Image(demo_test_image_block()));
-                        self.selected_block = Some(self.doc.blocks.len() - 1);
-                        self.dispatch_recompile_now();
-                        self.status_message = "Voorbeeldafbeelding ingevoegd.".into();
-                        ui.close_menu();
-                    }
-                });
-
-                if ui.button("Printerinstellingen").clicked() {
-                    self.settings_open = true;
-                }
-
-                ui.separator();
-
-                if ui
-                    .button(egui::RichText::new("Afdrukken").strong())
-                    .clicked()
-                {
-                    self.ensure_compiled_fresh();
-                    match self.printer_state.send_bytes(&self.compiled.bytes) {
-                        Ok(msg) => self.status_message = msg,
-                        Err(e) => self.status_message = format!("Afdrukfout: {e}"),
-                    }
-                }
-
-                if ui.button("Exporteer .prn").clicked() {
-                    self.handle_export_raw();
-                }
-            });
-        });
-
-        // Bottom status bar
-        egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(&self.status_message);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.weak(format!(
-                        "{} | {} blokken | {} commando's | {} bytes",
-                        self.profile.codepage.label_nl(),
-                        self.doc.blocks.len(),
-                        self.compiled.commands.len(),
-                        self.compiled.bytes.len()
-                    ));
-                });
-            });
-        });
-
-        // Left panel: Block editor
-        egui::SidePanel::left("block_editor_panel")
-            .default_width(390.0)
-            .min_width(310.0)
-            .show(ctx, |ui| {
-                let events = show_block_editor(
-                    ui,
-                    &mut self.doc,
-                    &self.profile,
-                    &mut self.selected_block,
-                );
-                if events.changed {
-                    self.schedule_recompile();
-                }
-                if events.request_add_image {
-                    self.handle_add_image();
-                }
-                if let Some(target) = events.request_symbol_picker_for_block {
-                    self.symbol_picker_target = Some(target);
-                }
-            });
-
-        // Right panel: Tabbed tools (Printer & Status / Eigen Tekens / Inspector)
-        egui::SidePanel::right("tools_panel")
-            .default_width(350.0)
-            .min_width(290.0)
+        // Top header bar: Workspace tabs + clean grouped menus + primary Print CTA
+        egui::TopBottomPanel::top("top_bar")
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .inner_margin(egui::Margin::symmetric(12, 8)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.right_tab, RightTab::Printer, "Printer");
-                    ui.selectable_value(
-                        &mut self.right_tab,
-                        RightTab::CustomChars,
-                        "Eigen Tekens",
-                    );
-                    ui.selectable_value(&mut self.right_tab, RightTab::Inspector, "Inspector");
-                });
-                ui.separator();
+                    ui.label(egui::RichText::new("Bonnen-printer").heading().strong());
+                    ui.separator();
 
-                match self.right_tab {
-                    RightTab::Printer => {
-                        egui::ScrollArea::vertical()
-                            .id_salt("printer_panel_scroll")
-                            .show(ui, |ui| {
-                                show_printer_panel(ui, &mut self.printer_state, &self.profile);
-                            });
-                    }
-                    RightTab::CustomChars => {
-                        egui::ScrollArea::vertical()
-                            .id_salt("custom_chars_scroll")
-                            .show(ui, |ui| {
-                                let ev = show_custom_char_editor(
-                                    ui,
-                                    &mut self.doc.custom_chars,
-                                    &mut self.custom_char_state,
-                                );
-                                if ev.changed {
-                                    self.schedule_recompile();
-                                }
-                                if let Some(code) = ev.insert_char_code {
-                                    self.doc.blocks.push(DocumentBlock::Text(TextBlock {
-                                        text: (code as char).to_string().repeat(5),
-                                        align: TextAlign::Center,
-                                        style: TextStyle {
-                                            use_custom_charset: true,
-                                            double_width: true,
-                                            ..Default::default()
-                                        },
-                                        ..Default::default()
-                                    }));
-                                    self.selected_block = Some(self.doc.blocks.len() - 1);
-                                    self.dispatch_recompile_now();
-                                }
-                            });
-                    }
-                    RightTab::Inspector => {
-                        if show_inspector_panel(
-                            ui,
-                            &self.compiled.bytes,
-                            self.completed_revision,
-                            &mut self.inspector_tab,
-                            &mut self.inspector_cache,
-                        ) {
-                            self.handle_export_raw();
+                    // Prominent workspace switcher (extensible for future workspaces)
+                    for ws in WorkspaceId::ALL {
+                        let active = self.workspace == ws;
+                        let resp = ui.selectable_label(
+                            active,
+                            egui::RichText::new(ws.label_nl()).strong(),
+                        );
+                        if resp.on_hover_text(ws.tooltip_nl()).clicked() {
+                            self.workspace = ws;
                         }
+                    }
+
+                    ui.separator();
+
+                    ui.menu_button("Bestand", |ui| {
+                        if ui.button("Nieuw (Ctrl+N)").clicked() {
+                            self.load_template(Document::default(), "Leeg document");
+                            ui.close_menu();
+                        }
+                        if ui.button("Openen... (Ctrl+O)").clicked() {
+                            self.handle_open();
+                            ui.close_menu();
+                        }
+                        if ui.button("Opslaan... (Ctrl+S)").clicked() {
+                            self.handle_save();
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("Exporteer ruwe bytes (.prn)").clicked() {
+                            self.handle_export_raw();
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Sjablonen", |ui| {
+                        if ui.button("Kassabon (voorbeeld)").clicked() {
+                            self.load_template(template_kassabon(), "Kassabon");
+                            ui.close_menu();
+                        }
+                        if ui.button("SP300 Stijltest (alle stijlen + afbeelding)").clicked() {
+                            self.load_template(template_stijltest(), "SP300 Stijltest");
+                            ui.close_menu();
+                        }
+                        if ui.button("Melding / Banner").clicked() {
+                            self.load_template(template_banner(), "Melding / Banner");
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        if ui.button("+ Voorbeeldafbeelding invoegen").clicked() {
+                            self.doc
+                                .blocks
+                                .push(DocumentBlock::Image(demo_test_image_block()));
+                            self.selected_block = Some(self.doc.blocks.len() - 1);
+                            self.dispatch_recompile_now();
+                            self.status_message = "Voorbeeldafbeelding ingevoegd.".into();
+                            ui.close_menu();
+                        }
+                    });
+
+                    ui.menu_button("Weergave", |ui| {
+                        if ui
+                            .checkbox(&mut self.ui_prefs.dark_mode, "Donkere modus")
+                            .changed()
+                        {
+                            self.style_dirty = true;
+                        }
+                        if ui
+                            .checkbox(&mut self.ui_prefs.high_contrast, "Hoog contrast")
+                            .changed()
+                        {
+                            self.style_dirty = true;
+                        }
+                        ui.separator();
+                        ui.label("Tekstgrootte:");
+                        ui.horizontal(|ui| {
+                            for (label, scale) in [
+                                ("Klein", 0.95_f32),
+                                ("Normaal", 1.05_f32),
+                                ("Groot", 1.20_f32),
+                                ("Extra groot", 1.35_f32),
+                            ] {
+                                if ui
+                                    .selectable_label(
+                                        (self.ui_prefs.ui_scale - scale).abs() < 0.02,
+                                        label,
+                                    )
+                                    .clicked()
+                                {
+                                    self.ui_prefs.ui_scale = scale;
+                                    self.style_dirty = true;
+                                }
+                            }
+                        });
+                        ui.separator();
+                        ui.checkbox(
+                            &mut self.ui_prefs.show_tools_panel,
+                            "Rechter zijpaneel tonen",
+                        );
+                    });
+
+                    if ui.button("Instellingen").clicked() {
+                        self.settings_open = true;
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(egui::RichText::new("Afdrukken").strong())
+                            .on_hover_text("Document verzenden naar printer (Ctrl+P)")
+                            .clicked()
+                        {
+                            self.handle_print();
+                        }
+                        let panel_label = if self.ui_prefs.show_tools_panel {
+                            "Zijpaneel verbergen"
+                        } else {
+                            "Zijpaneel tonen"
+                        };
+                        if ui.button(panel_label).clicked() {
+                            self.ui_prefs.show_tools_panel = !self.ui_prefs.show_tools_panel;
+                        }
+                    });
+                });
+            });
+
+        // Bottom status bar
+        egui::TopBottomPanel::bottom("status_bar")
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .inner_margin(egui::Margin::symmetric(12, 5)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(&self.status_message);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.weak(format!(
+                            "Werkruimte: {} | {} blokken | {} bytes",
+                            self.workspace.label_nl(),
+                            self.doc.blocks.len(),
+                            self.compiled.bytes.len()
+                        ));
+                    });
+                });
+            });
+
+        // Left panel: Active workspace editor
+        egui::SidePanel::left("workspace_editor_panel")
+            .default_width(430.0)
+            .min_width(340.0)
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .inner_margin(egui::Margin::same(12)),
+            )
+            .show(ctx, |ui| match self.workspace {
+                WorkspaceId::Simple => {
+                    let ev = show_simple_workspace(ui, &mut self.doc, &self.profile);
+                    if ev.changed {
+                        self.schedule_recompile();
+                    }
+                    if ev.request_add_image {
+                        self.handle_add_image();
+                    }
+                    if ev.request_print {
+                        self.handle_print();
+                    }
+                    if ev.switch_to_advanced {
+                        self.workspace = WorkspaceId::Advanced;
+                    }
+                }
+                WorkspaceId::Advanced => {
+                    let events = show_block_editor(
+                        ui,
+                        &mut self.doc,
+                        &self.profile,
+                        &mut self.selected_block,
+                    );
+                    if events.changed {
+                        self.schedule_recompile();
+                    }
+                    if events.request_add_image {
+                        self.handle_add_image();
+                    }
+                    if let Some(target) = events.request_symbol_picker_for_block {
+                        self.symbol_picker_target = Some(target);
                     }
                 }
             });
 
+        // Right panel: Optional collapsible tools drawer (Printer / Eigen Tekens / Inspector)
+        if self.ui_prefs.show_tools_panel {
+            egui::SidePanel::right("tools_panel")
+                .default_width(360.0)
+                .min_width(300.0)
+                .frame(
+                    egui::Frame::side_top_panel(&ctx.style())
+                        .inner_margin(egui::Margin::same(12)),
+                )
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.right_tab, RightTab::Printer, "Printer");
+                        ui.selectable_value(
+                            &mut self.right_tab,
+                            RightTab::CustomChars,
+                            "Eigen Tekens",
+                        );
+                        ui.selectable_value(&mut self.right_tab, RightTab::Inspector, "Inspector");
+                    });
+                    ui.separator();
+
+                    match self.right_tab {
+                        RightTab::Printer => {
+                            egui::ScrollArea::vertical()
+                                .id_salt("printer_panel_scroll")
+                                .show(ui, |ui| {
+                                    show_printer_panel(ui, &mut self.printer_state, &self.profile);
+                                });
+                        }
+                        RightTab::CustomChars => {
+                            egui::ScrollArea::vertical()
+                                .id_salt("custom_chars_scroll")
+                                .show(ui, |ui| {
+                                    let ev = show_custom_char_editor(
+                                        ui,
+                                        &mut self.doc.custom_chars,
+                                        &mut self.custom_char_state,
+                                    );
+                                    if ev.changed {
+                                        self.schedule_recompile();
+                                    }
+                                    if let Some(code) = ev.insert_char_code {
+                                        self.doc.blocks.push(DocumentBlock::Text(TextBlock {
+                                            text: (code as char).to_string().repeat(5),
+                                            align: TextAlign::Center,
+                                            style: TextStyle {
+                                                use_custom_charset: true,
+                                                double_width: true,
+                                                ..Default::default()
+                                            },
+                                            ..Default::default()
+                                        }));
+                                        self.selected_block = Some(self.doc.blocks.len() - 1);
+                                        self.dispatch_recompile_now();
+                                    }
+                                });
+                        }
+                        RightTab::Inspector => {
+                            if show_inspector_panel(
+                                ui,
+                                &self.compiled.bytes,
+                                self.completed_revision,
+                                &mut self.inspector_tab,
+                                &mut self.inspector_cache,
+                            ) {
+                                self.handle_export_raw();
+                            }
+                        }
+                    }
+                });
+        }
+
         // Center panel: Authentic dot-matrix WYSIWYG paper preview
-        egui::CentralPanel::default().show(ctx, |ui| {
-            self.preview.show(ui, &self.compiled, is_updating);
-        });
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(12)),
+            )
+            .show(ctx, |ui| {
+                self.preview.show(ui, &self.compiled, is_updating);
+            });
 
         // Modal windows
         if show_settings_window(ctx, &mut self.settings_open, &mut self.profile) {
