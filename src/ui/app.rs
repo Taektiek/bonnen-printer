@@ -172,17 +172,26 @@ impl BonnenPrinterApp {
             Ok(msg) => {
                 let mut regenerated = 0usize;
                 for block in &mut self.doc.blocks {
-                    if let DocumentBlock::Sudoku(sb) = block {
-                        if !sb.fixed_seed {
+                    match block {
+                        DocumentBlock::Sudoku(sb) if !sb.fixed_seed => {
                             sb.regenerate();
                             regenerated += 1;
                         }
+                        DocumentBlock::Suguru(sg) if !sg.fixed_seed => {
+                            sg.regenerate();
+                            regenerated += 1;
+                        }
+                        DocumentBlock::Nonogram(ng) if !ng.fixed_seed => {
+                            ng.regenerate();
+                            regenerated += 1;
+                        }
+                        _ => {}
                     }
                 }
                 if regenerated > 0 {
                     self.dispatch_recompile_now();
                     self.status_message = format!(
-                        "{msg} ({regenerated} Sudoku automatisch vernieuwd voor volgende afdruk.)"
+                        "{msg} ({regenerated} puzzel(s) automatisch vernieuwd voor volgende afdruk.)"
                     );
                 } else {
                     self.status_message = msg;

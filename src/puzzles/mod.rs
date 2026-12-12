@@ -1,4 +1,6 @@
+pub mod nonogram;
 pub mod sudoku;
+pub mod suguru;
 
 #[cfg(test)]
 mod tests {
@@ -85,5 +87,60 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c, Sp300Command::BitImageSingleDensity(_)))
         );
+    }
+
+    #[test]
+    fn test_suguru_is_valid_unique_and_renders() {
+        use super::suguru::{
+            SuguruDifficulty, count_suguru_solutions, generate_suguru, render_suguru_png,
+        };
+
+        let p = generate_suguru(6, SuguruDifficulty::Medium, 77777);
+        let n = p.size;
+
+        // Verify 8-neighbor rule on solution
+        for r in 0..n {
+            for c in 0..n {
+                let v = p.solution[r * n + c];
+                assert!((1..=5).contains(&v));
+                for dr in -1isize..=1 {
+                    for dc in -1isize..=1 {
+                        if dr == 0 && dc == 0 {
+                            continue;
+                        }
+                        let nr = r as isize + dr;
+                        let nc = c as isize + dc;
+                        if nr >= 0 && (nr as usize) < n && nc >= 0 && (nc as usize) < n {
+                            assert_ne!(v, p.solution[nr as usize * n + nc as usize]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Verify unique solution
+        let mut cage_members = vec![Vec::new(); p.cage_sizes.len()];
+        for (idx, &cid) in p.cages.iter().enumerate() {
+            cage_members[cid].push(idx);
+        }
+        let mut test = p.puzzle.clone();
+        assert_eq!(
+            count_suguru_solutions(n, &p.cages, &p.cage_sizes, &cage_members, &mut test, 2),
+            1
+        );
+
+        let png = render_suguru_png(&p, false, 26);
+        assert!(image::load_from_memory(&png).is_ok());
+    }
+
+    #[test]
+    fn test_nonogram_generates_and_renders() {
+        use super::nonogram::{generate_nonogram, render_nonogram_png};
+
+        let p = generate_nonogram(8, 99999);
+        assert_eq!(p.row_clues.len(), 8);
+        assert_eq!(p.col_clues.len(), 8);
+        let png = render_nonogram_png(&p, false, 14);
+        assert!(image::load_from_memory(&png).is_ok());
     }
 }

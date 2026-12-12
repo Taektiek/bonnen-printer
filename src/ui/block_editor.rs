@@ -2,7 +2,7 @@ use eframe::egui;
 
 use crate::document::model::{
     DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, MarkdownBlock, MathBlock,
-    PrinterAction, SudokuBlock, TextAlign, TextBlock, WikipediaBlock,
+    NonogramBlock, PrinterAction, SudokuBlock, SuguruBlock, TextAlign, TextBlock, WikipediaBlock,
 };
 use crate::document::profile::{LineSpacing, PrinterProfile};
 use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_rules};
@@ -10,6 +10,7 @@ use crate::protocol::commands::FontKind;
 use crate::protocol::math::MathSyntax;
 use crate::protocol::wikipedia::{fetch_random_wikipedia_title, fetch_wikipedia_article};
 use crate::puzzles::sudoku::SudokuDifficulty;
+use crate::puzzles::suguru::SuguruDifficulty;
 use crate::ui::file_dialog::pick_open_file;
 
 /// Result of rendering the Advanced block editor panel for one frame.
@@ -53,6 +54,31 @@ fn block_summary(block: &DocumentBlock) -> String {
                 s.push_str(" (verborgen)");
             }
             if sb.fixed_seed {
+                s.push_str(" [vast]");
+            }
+            s
+        }
+        DocumentBlock::Suguru(sg) => {
+            let mut s = format!(
+                "{0}×{0} {1} | #{2}",
+                sg.size,
+                sg.difficulty.label_nl(),
+                sg.seed % 1_000_000
+            );
+            if sg.hide_in_preview {
+                s.push_str(" (verborgen)");
+            }
+            if sg.fixed_seed {
+                s.push_str(" [vast]");
+            }
+            s
+        }
+        DocumentBlock::Nonogram(ng) => {
+            let mut s = format!("{0}×{0} | #{1}", ng.size, ng.seed % 1_000_000);
+            if ng.hide_in_preview {
+                s.push_str(" (verborgen)");
+            }
+            if ng.fixed_seed {
                 s.push_str(" [vast]");
             }
             s
@@ -131,6 +157,19 @@ pub fn show_block_editor(
         ui.menu_button("+ Puzzels ▾", |ui| {
             if ui.button("Sudoku (9×9)").clicked() {
                 doc.blocks.push(DocumentBlock::Sudoku(SudokuBlock::default()));
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+            if ui.button("Suguru / Tectonic").clicked() {
+                doc.blocks.push(DocumentBlock::Suguru(SuguruBlock::default()));
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+            if ui.button("Nonogram (Picross)").clicked() {
+                doc.blocks
+                    .push(DocumentBlock::Nonogram(NonogramBlock::default()));
                 *selected_block = Some(doc.blocks.len() - 1);
                 events.changed = true;
                 ui.close_menu();
@@ -512,6 +551,16 @@ pub fn show_block_editor(
                                 }
                                 DocumentBlock::Sudoku(sb) => {
                                     if edit_sudoku_block(ui, sb) {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::Suguru(sg) => {
+                                    if edit_suguru_block(ui, sg) {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::Nonogram(ng) => {
+                                    if edit_nonogram_block(ui, ng) {
                                         events.changed = true;
                                     }
                                 }
@@ -1141,6 +1190,191 @@ fn edit_sudoku_block(ui: &mut egui::Ui, sb: &mut SudokuBlock) -> bool {
 
     if !sb.fixed_seed {
         ui.weak("Na elke afdruk wordt automatisch een nieuwe Sudoku gegenereerd.");
+    }
+
+    changed
+}
+
+fn edit_suguru_block(ui: &mut egui::Ui, sg: &mut SuguruBlock) -> bool {
+    let mut changed = false;
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Formaat:");
+        for sz in [5usize, 6, 7] {
+            if ui
+                .selectable_label(sg.size == sz, format!("{sz}×{sz}"))
+                .clicked()
+                && sg.size != sz
+            {
+                sg.size = sz;
+                if !sg.fixed_seed {
+                    sg.regenerate();
+                }
+                changed = true;
+            }
+        }
+    });
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Moeilijkheidsgraad:");
+        for diff in SuguruDifficulty::ALL {
+            if ui
+                .selectable_label(sg.difficulty == diff, diff.label_nl())
+                .clicked()
+                && sg.difficulty != diff
+            {
+                sg.difficulty = diff;
+                if !sg.fixed_seed {
+                    sg.regenerate();
+                }
+                changed = true;
+            }
+        }
+    });
+
+    ui.add_space(4.0);
+    if ui
+        .checkbox(&mut sg.show_header_text, "Koptekst en info meedrukken")
+        .changed()
+    {
+        changed = true;
+    }
+    if sg.show_header_text {
+        ui.horizontal(|ui| {
+            ui.label("Koptekst:");
+            if ui
+                .add(egui::TextEdit::singleline(&mut sg.title).desired_width(f32::INFINITY))
+                .changed()
+            {
+                changed = true;
+            }
+        });
+    }
+    if ui
+        .checkbox(&mut sg.hide_in_preview, "Verbergen in voorbeeld (niet spieken)")
+        .changed()
+    {
+        changed = true;
+    }
+    if ui
+        .checkbox(&mut sg.include_solution, "Oplossing onderaan meedrukken")
+        .changed()
+    {
+        changed = true;
+    }
+
+    ui.separator();
+    if ui
+        .checkbox(
+            &mut sg.fixed_seed,
+            "Vaste seed (niet automatisch vernieuwen na afdrukken)",
+        )
+        .changed()
+    {
+        changed = true;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Seed:");
+        if ui
+            .add_enabled(
+                sg.fixed_seed,
+                egui::DragValue::new(&mut sg.seed).range(0..=999_999),
+            )
+            .changed()
+        {
+            changed = true;
+        }
+        if ui.button("Nieuwe Suguru genereren").clicked() {
+            sg.regenerate();
+            changed = true;
+        }
+    });
+    if !sg.fixed_seed {
+        ui.weak("Na elke afdruk wordt automatisch een nieuwe Suguru gegenereerd.");
+    }
+
+    changed
+}
+
+fn edit_nonogram_block(ui: &mut egui::Ui, ng: &mut NonogramBlock) -> bool {
+    let mut changed = false;
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Formaat:");
+        for sz in [5usize, 8, 10] {
+            if ui
+                .selectable_label(ng.size == sz, format!("{sz}×{sz}"))
+                .clicked()
+                && ng.size != sz
+            {
+                ng.size = sz;
+                if !ng.fixed_seed {
+                    ng.regenerate();
+                }
+                changed = true;
+            }
+        }
+    });
+
+    ui.add_space(4.0);
+    if ui
+        .checkbox(&mut ng.show_header_text, "Koptekst en info meedrukken")
+        .changed()
+    {
+        changed = true;
+    }
+    if ng.show_header_text {
+        ui.horizontal(|ui| {
+            ui.label("Koptekst:");
+            if ui
+                .add(egui::TextEdit::singleline(&mut ng.title).desired_width(f32::INFINITY))
+                .changed()
+            {
+                changed = true;
+            }
+        });
+    }
+    if ui
+        .checkbox(&mut ng.hide_in_preview, "Verbergen in voorbeeld (niet spieken)")
+        .changed()
+    {
+        changed = true;
+    }
+    if ui
+        .checkbox(&mut ng.include_solution, "Oplossing onderaan meedrukken")
+        .changed()
+    {
+        changed = true;
+    }
+
+    ui.separator();
+    if ui
+        .checkbox(
+            &mut ng.fixed_seed,
+            "Vaste seed (niet automatisch vernieuwen na afdrukken)",
+        )
+        .changed()
+    {
+        changed = true;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Seed:");
+        if ui
+            .add_enabled(
+                ng.fixed_seed,
+                egui::DragValue::new(&mut ng.seed).range(0..=999_999),
+            )
+            .changed()
+        {
+            changed = true;
+        }
+        if ui.button("Nieuw Nonogram genereren").clicked() {
+            ng.regenerate();
+            changed = true;
+        }
+    });
+    if !ng.fixed_seed {
+        ui.weak("Na elke afdruk wordt automatisch een nieuw Nonogram gegenereerd.");
     }
 
     changed

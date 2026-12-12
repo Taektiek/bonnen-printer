@@ -8,6 +8,7 @@ use crate::protocol::custom_chars::CustomGlyphBank;
 use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions};
 use crate::protocol::math::MathSyntax;
 use crate::puzzles::sudoku::{SudokuDifficulty, next_random_seed};
+use crate::puzzles::suguru::SuguruDifficulty;
 
 pub const DOCUMENT_SCHEMA_VERSION: u32 = 1;
 
@@ -279,6 +280,74 @@ impl SudokuBlock {
     }
 }
 
+/// Suguru (Tectonic) Nikoli puzzle block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuguruBlock {
+    pub title: String,
+    #[serde(default)]
+    pub show_header_text: bool,
+    pub size: usize,
+    pub difficulty: SuguruDifficulty,
+    pub include_solution: bool,
+    pub hide_in_preview: bool,
+    pub fixed_seed: bool,
+    pub seed: u64,
+}
+
+impl Default for SuguruBlock {
+    fn default() -> Self {
+        Self {
+            title: "SUGURU".into(),
+            show_header_text: false,
+            size: 6,
+            difficulty: SuguruDifficulty::Medium,
+            include_solution: false,
+            hide_in_preview: false,
+            fixed_seed: false,
+            seed: next_random_seed(2),
+        }
+    }
+}
+
+impl SuguruBlock {
+    pub fn regenerate(&mut self) {
+        self.seed = next_random_seed(self.seed.wrapping_add(1));
+    }
+}
+
+/// Nonogram (Picross) Nikoli puzzle block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NonogramBlock {
+    pub title: String,
+    #[serde(default)]
+    pub show_header_text: bool,
+    pub size: usize,
+    pub include_solution: bool,
+    pub hide_in_preview: bool,
+    pub fixed_seed: bool,
+    pub seed: u64,
+}
+
+impl Default for NonogramBlock {
+    fn default() -> Self {
+        Self {
+            title: "NONOGRAM".into(),
+            show_header_text: false,
+            size: 8,
+            include_solution: false,
+            hide_in_preview: false,
+            fixed_seed: false,
+            seed: next_random_seed(3),
+        }
+    }
+}
+
+impl NonogramBlock {
+    pub fn regenerate(&mut self) {
+        self.seed = next_random_seed(self.seed.wrapping_add(1));
+    }
+}
+
 /// Imported or inline Markdown / plain text block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarkdownBlock {
@@ -342,6 +411,8 @@ pub enum DocumentBlock {
     Image(ImageBlock),
     Math(MathBlock),
     Sudoku(SudokuBlock),
+    Suguru(SuguruBlock),
+    Nonogram(NonogramBlock),
     Divider(DividerBlock),
     Feed { lines: u8 },
     LineSpacing { spacing: LineSpacing },
@@ -359,6 +430,8 @@ impl DocumentBlock {
             Self::Image(_) => "Afbeelding",
             Self::Math(_) => "Wiskundeformule",
             Self::Sudoku(_) => "Puzzel: Sudoku",
+            Self::Suguru(_) => "Puzzel: Suguru",
+            Self::Nonogram(_) => "Puzzel: Nonogram",
             Self::Divider(_) => "Scheidingslijn",
             Self::Feed { .. } => "Witruimte (regels)",
             Self::LineSpacing { .. } => "Regelafstand",

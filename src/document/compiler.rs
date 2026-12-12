@@ -4,7 +4,9 @@ use crate::protocol::graphics::{
     DitherAlgorithm, GraphicsDensity, ImageProcessOptions, rasterize_image,
 };
 use crate::protocol::math::render_math_to_image;
+use crate::puzzles::nonogram::{generate_nonogram_cached, render_nonogram_png};
 use crate::puzzles::sudoku::{generate_sudoku_cached, render_sudoku_png};
+use crate::puzzles::suguru::{generate_suguru_cached, render_suguru_png};
 
 use super::markdown::compile_markdown;
 use super::model::{Document, DocumentBlock, PrinterAction, TextAlign, TextBlock};
@@ -558,6 +560,255 @@ pub fn compile_document_with_mode(
                                 density: GraphicsDensity::Single,
                                 dither: DitherAlgorithm::Threshold,
                                 width_dots: 135,
+                                brightness: 0,
+                                contrast: 0,
+                                threshold: 128,
+                                invert: false,
+                                align: TextAlign::Center,
+                                unidirectional: true,
+                            };
+                            emit_raster_image(
+                                &mut commands,
+                                &dyn_img,
+                                &opts,
+                                profile,
+                                active_line_spacing,
+                                &mut has_printed_anything,
+                            );
+                        }
+                    }
+                }
+            }
+
+            DocumentBlock::Suguru(sg) => {
+                let max_c = profile.max_columns_for_font(FontKind::Font7x9HalfDot);
+                let sub_cols = profile.max_columns_for_font(FontKind::Font5x9TwoPulse);
+
+                if sg.show_header_text {
+                    let header = if sg.title.trim().is_empty() {
+                        "SUGURU".to_string()
+                    } else {
+                        sg.title.trim().to_string()
+                    };
+                    if active_font != FontKind::Font7x9HalfDot {
+                        commands.push(Sp300Command::SelectFont(FontKind::Font7x9HalfDot));
+                        active_font = FontKind::Font7x9HalfDot;
+                    }
+                    let dw_cols = (max_c / 2).max(1);
+                    commands.push(Sp300Command::SetDoubleWidth(true));
+                    commands.push(Sp300Command::SetEmphasized(true));
+                    let enc_h = encode_text(
+                        profile.codepage,
+                        profile.international_charset,
+                        &align_line(&header, dw_cols, TextAlign::Center),
+                    );
+                    commands.push(Sp300Command::RawBytes(enc_h.bytes));
+                    commands.push(Sp300Command::LineFeed);
+                    commands.push(Sp300Command::SetEmphasized(false));
+                    commands.push(Sp300Command::SetDoubleWidth(false));
+                }
+
+                if is_preview && sg.hide_in_preview {
+                    let info = format!(
+                        "{0}x{0} | {1} | #{2}",
+                        sg.size,
+                        sg.difficulty.label_nl(),
+                        sg.seed % 1_000_000
+                    );
+                    let box_line = "-".repeat(max_c.min(28));
+                    for line in [
+                        box_line.as_str(),
+                        "[ SUGURU VERBORGEN ]",
+                        "(wordt wel echt geprint)",
+                        info.as_str(),
+                        box_line.as_str(),
+                    ] {
+                        let enc = encode_text(
+                            profile.codepage,
+                            profile.international_charset,
+                            &align_line(line, max_c, TextAlign::Center),
+                        );
+                        commands.push(Sp300Command::RawBytes(enc.bytes));
+                        commands.push(Sp300Command::LineFeed);
+                    }
+                    has_printed_anything = true;
+                } else {
+                    let puzzle = generate_suguru_cached(sg.size, sg.difficulty, sg.seed);
+                    if sg.show_header_text {
+                        commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                        active_font = FontKind::Font5x9TwoPulse;
+                        let sub = format!(
+                            "{0}x{0} | {1} | #{2}",
+                            puzzle.size,
+                            puzzle.difficulty.label_nl(),
+                            puzzle.seed % 1_000_000
+                        );
+                        let enc_sub = encode_text(
+                            profile.codepage,
+                            profile.international_charset,
+                            &align_line(&sub, sub_cols, TextAlign::Center),
+                        );
+                        commands.push(Sp300Command::RawBytes(enc_sub.bytes));
+                        commands.push(Sp300Command::LineFeed);
+                    }
+
+                    let cell_px = (182 / puzzle.size as u32).clamp(22, 34);
+                    let png = render_suguru_png(&puzzle, false, cell_px);
+                    if let Ok(dyn_img) = image::load_from_memory(&png) {
+                        let w = dyn_img.width().min(192);
+                        let opts = ImageProcessOptions {
+                            density: GraphicsDensity::Single,
+                            dither: DitherAlgorithm::Threshold,
+                            width_dots: w,
+                            brightness: 0,
+                            contrast: 0,
+                            threshold: 128,
+                            invert: false,
+                            align: TextAlign::Center,
+                            unidirectional: true,
+                        };
+                        emit_raster_image(
+                            &mut commands,
+                            &dyn_img,
+                            &opts,
+                            profile,
+                            active_line_spacing,
+                            &mut has_printed_anything,
+                        );
+                    }
+
+                    if sg.include_solution {
+                        commands.push(Sp300Command::FeedLines(2));
+                        let sol_cell = (130 / puzzle.size as u32).clamp(16, 24);
+                        let sol_png = render_suguru_png(&puzzle, true, sol_cell);
+                        if let Ok(dyn_img) = image::load_from_memory(&sol_png) {
+                            let w = dyn_img.width().min(140);
+                            let opts = ImageProcessOptions {
+                                density: GraphicsDensity::Single,
+                                dither: DitherAlgorithm::Threshold,
+                                width_dots: w,
+                                brightness: 0,
+                                contrast: 0,
+                                threshold: 128,
+                                invert: false,
+                                align: TextAlign::Center,
+                                unidirectional: true,
+                            };
+                            emit_raster_image(
+                                &mut commands,
+                                &dyn_img,
+                                &opts,
+                                profile,
+                                active_line_spacing,
+                                &mut has_printed_anything,
+                            );
+                        }
+                    }
+                }
+            }
+
+            DocumentBlock::Nonogram(ng) => {
+                let max_c = profile.max_columns_for_font(FontKind::Font7x9HalfDot);
+                let sub_cols = profile.max_columns_for_font(FontKind::Font5x9TwoPulse);
+
+                if ng.show_header_text {
+                    let header = if ng.title.trim().is_empty() {
+                        "NONOGRAM".to_string()
+                    } else {
+                        ng.title.trim().to_string()
+                    };
+                    if active_font != FontKind::Font7x9HalfDot {
+                        commands.push(Sp300Command::SelectFont(FontKind::Font7x9HalfDot));
+                        active_font = FontKind::Font7x9HalfDot;
+                    }
+                    let dw_cols = (max_c / 2).max(1);
+                    commands.push(Sp300Command::SetDoubleWidth(true));
+                    commands.push(Sp300Command::SetEmphasized(true));
+                    let enc_h = encode_text(
+                        profile.codepage,
+                        profile.international_charset,
+                        &align_line(&header, dw_cols, TextAlign::Center),
+                    );
+                    commands.push(Sp300Command::RawBytes(enc_h.bytes));
+                    commands.push(Sp300Command::LineFeed);
+                    commands.push(Sp300Command::SetEmphasized(false));
+                    commands.push(Sp300Command::SetDoubleWidth(false));
+                }
+
+                if is_preview && ng.hide_in_preview {
+                    let info = format!("{0}x{0} | #{1}", ng.size, ng.seed % 1_000_000);
+                    let box_line = "-".repeat(max_c.min(28));
+                    for line in [
+                        box_line.as_str(),
+                        "[ NONOGRAM VERBORGEN ]",
+                        "(wordt wel echt geprint)",
+                        info.as_str(),
+                        box_line.as_str(),
+                    ] {
+                        let enc = encode_text(
+                            profile.codepage,
+                            profile.international_charset,
+                            &align_line(line, max_c, TextAlign::Center),
+                        );
+                        commands.push(Sp300Command::RawBytes(enc.bytes));
+                        commands.push(Sp300Command::LineFeed);
+                    }
+                    has_printed_anything = true;
+                } else {
+                    let puzzle = generate_nonogram_cached(ng.size, ng.seed);
+                    if ng.show_header_text {
+                        commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                        active_font = FontKind::Font5x9TwoPulse;
+                        let sub = format!("{0}x{0} | #{1}", puzzle.size, puzzle.seed % 1_000_000);
+                        let enc_sub = encode_text(
+                            profile.codepage,
+                            profile.international_charset,
+                            &align_line(&sub, sub_cols, TextAlign::Center),
+                        );
+                        commands.push(Sp300Command::RawBytes(enc_sub.bytes));
+                        commands.push(Sp300Command::LineFeed);
+                    }
+
+                    let cell_px = if puzzle.size <= 5 {
+                        20
+                    } else if puzzle.size <= 8 {
+                        15
+                    } else {
+                        13
+                    };
+                    let png = render_nonogram_png(&puzzle, false, cell_px);
+                    if let Ok(dyn_img) = image::load_from_memory(&png) {
+                        let w = dyn_img.width().min(196);
+                        let opts = ImageProcessOptions {
+                            density: GraphicsDensity::Single,
+                            dither: DitherAlgorithm::Threshold,
+                            width_dots: w,
+                            brightness: 0,
+                            contrast: 0,
+                            threshold: 128,
+                            invert: false,
+                            align: TextAlign::Center,
+                            unidirectional: true,
+                        };
+                        emit_raster_image(
+                            &mut commands,
+                            &dyn_img,
+                            &opts,
+                            profile,
+                            active_line_spacing,
+                            &mut has_printed_anything,
+                        );
+                    }
+
+                    if ng.include_solution {
+                        commands.push(Sp300Command::FeedLines(2));
+                        let sol_png = render_nonogram_png(&puzzle, true, 10);
+                        if let Ok(dyn_img) = image::load_from_memory(&sol_png) {
+                            let w = dyn_img.width().min(150);
+                            let opts = ImageProcessOptions {
+                                density: GraphicsDensity::Single,
+                                dither: DitherAlgorithm::Threshold,
+                                width_dots: w,
                                 brightness: 0,
                                 contrast: 0,
                                 threshold: 128,
