@@ -15,6 +15,7 @@ use super::file_dialog::{pick_open_file, pick_save_file};
 use super::inspector::{InspectorCache, InspectorTab, show_inspector_panel};
 use super::preview::PreviewState;
 use super::printer_panel::{PrinterPanelState, show_printer_panel};
+use super::puzzles_workspace::{PuzzlesWorkspaceState, show_puzzles_workspace};
 use super::settings_window::show_settings_window;
 use super::symbol_picker::show_symbol_picker_window;
 use super::theme::{UiPreferences, apply_accessible_style};
@@ -28,20 +29,23 @@ const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(140);
 pub enum WorkspaceId {
     #[default]
     Editor,
+    Puzzles,
 }
 
 impl WorkspaceId {
-    pub const ALL: [WorkspaceId; 1] = [Self::Editor];
+    pub const ALL: [WorkspaceId; 2] = [Self::Editor, Self::Puzzles];
 
     pub fn label_nl(self) -> &'static str {
         match self {
             Self::Editor => "Editor",
+            Self::Puzzles => "Puzzels",
         }
     }
 
     pub fn tooltip_nl(self) -> &'static str {
         match self {
             Self::Editor => "Document- en bonnen-editor met alle Star SP300-stijlen en opties",
+            Self::Puzzles => "Genereer en druk puzzels af (zoals Sudoku)",
         }
     }
 }
@@ -60,6 +64,7 @@ pub struct BonnenPrinterApp {
     style_dirty: bool,
 
     pub doc: Document,
+    pub puzzles_state: PuzzlesWorkspaceState,
     pub profile: PrinterProfile,
     pub compiled: CompiledDocument,
     pub selected_block: Option<usize>,
@@ -102,6 +107,7 @@ impl BonnenPrinterApp {
             ui_prefs,
             style_dirty: false,
             doc,
+            puzzles_state: PuzzlesWorkspaceState::default(),
             profile,
             compiled,
             selected_block: Some(0),
@@ -122,6 +128,13 @@ impl BonnenPrinterApp {
         }
     }
 
+    fn active_doc(&self) -> &Document {
+        match self.workspace {
+            WorkspaceId::Editor => &self.doc,
+            WorkspaceId::Puzzles => &self.puzzles_state.doc,
+        }
+    }
+
     pub fn schedule_recompile(&mut self) {
         self.pending_revision += 1;
         self.dirty_since = Some(Instant::now());
@@ -131,13 +144,15 @@ impl BonnenPrinterApp {
         self.pending_revision += 1;
         self.dirty_since = None;
         self.dispatched_revision = self.pending_revision;
+        let doc = self.active_doc().clone();
         self.worker
-            .submit(self.pending_revision, self.doc.clone(), self.profile.clone());
+            .submit(self.pending_revision, doc, self.profile.clone());
     }
 
     fn ensure_compiled_fresh(&mut self) {
         if self.completed_revision < self.pending_revision {
-            self.compiled = compile_document(&self.doc, &self.profile);
+            let doc = self.active_doc().clone();
+            self.compiled = compile_document(&doc, &self.profile);
             self.completed_revision = self.pending_revision;
             self.dispatched_revision = self.pending_revision;
             self.dirty_since = None;
@@ -300,11 +315,9 @@ impl eframe::App for BonnenPrinterApp {
             if elapsed >= PREVIEW_DEBOUNCE {
                 self.dirty_since = None;
                 self.dispatched_revision = self.pending_revision;
-                self.worker.submit(
-                    self.pending_revision,
-                    self.doc.clone(),
-                    self.profile.clone(),
-                );
+                let doc = self.active_doc().clone();
+                self.worker
+                    .submit(self.pending_revision, doc, self.profile.clone());
             } else {
                 ctx.request_repaint_after(PREVIEW_DEBOUNCE - elapsed);
             }
@@ -330,8 +343,9 @@ impl eframe::App for BonnenPrinterApp {
                             active,
                             egui::RichText::new(ws.label_nl()).strong(),
                         );
-                        if resp.on_hover_text(ws.tooltip_nl()).clicked() {
+                        if resp.on_hover_text(ws.tooltip_nl()).clicked() && !active {
                             self.workspace = ws;
+                            self.dispatch_recompile_now();
                         }
                     }
 
@@ -491,6 +505,25 @@ impl eframe::App for BonnenPrinterApp {
                     }
                     if let Some(target) = events.request_symbol_picker_for_block {
                         self.symbol_picker_target = Some(target);
+                    }
+                }
+                WorkspaceId::Puzzles => {
+                    let ev = show_puzzles_workspace(ui, &mut self.puzzles_state);
+                    if ev.doc_changed {
+                        self.dispatch_recompile_now();
+                    }
+                    if ev.request_print {
+                        self.handle_print();
+                    }
+                    if ev.request_send_to_editor {
+                        self.doc
+                            .blocks
+                            .extend(self.puzzles_state.doc.blocks.clone());
+                        self.selected_block = self.doc.blocks.len().checked_sub(1);
+                        self.workspace = WorkspaceId::Editor;
+                        self.dispatch_recompile_now();
+                        self.status_message =
+                            "Sudoku toegevoegd aan het Editor-document.".into();
                     }
                 }
             });

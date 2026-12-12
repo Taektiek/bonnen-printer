@@ -1,5 +1,6 @@
 pub mod document;
 pub mod protocol;
+pub mod puzzles;
 pub mod simulator;
 pub mod transport;
 pub mod ui;
