@@ -4,6 +4,7 @@ pub mod nonogram;
 pub mod nurikabe;
 pub mod registry;
 pub mod shikaku;
+pub mod wordsearch;
 pub mod rng;
 pub mod sudoku;
 pub mod suguru;
@@ -200,6 +201,83 @@ mod tests {
         };
         assert!(image::load_from_memory(&png).is_ok());
         let _ = render_shikaku_png(&p, true, 12);
+    }
+
+    #[test]
+    fn test_wordsearch_contains_words_and_prints_text() {
+        use super::registry::{self, PuzzleKind, PuzzleRender};
+        use super::wordsearch::generate_wordsearch;
+        use crate::document::compiler::compile_document;
+        use crate::document::model::{Document, DocumentBlock, PuzzleBlock};
+        use crate::document::profile::PrinterProfile;
+        use crate::simulator::canvas::simulate_commands;
+
+        let p = generate_wordsearch(12, 909_001);
+        assert!(!p.words.is_empty());
+        // every planted word must be findable in the grid (row-major scan, 8 dirs)
+        let n = p.size;
+        for word in &p.words {
+            let chars: Vec<char> = word.chars().collect();
+            let mut found = false;
+            'search: for r in 0..n {
+                for c in 0..n {
+                    for (dr, dc) in [
+                        (0isize, 1isize),
+                        (1, 0),
+                        (1, 1),
+                        (1, -1),
+                        (0, -1),
+                        (-1, 0),
+                        (-1, -1),
+                        (-1, 1),
+                    ] {
+                        let mut ok = true;
+                        for (i, ch) in chars.iter().enumerate() {
+                            let nr = r as isize + dr * i as isize;
+                            let nc = c as isize + dc * i as isize;
+                            if nr < 0
+                                || nr >= n as isize
+                                || nc < 0
+                                || nc >= n as isize
+                                || p.grid[nr as usize * n + nc as usize] != *ch
+                            {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if ok {
+                            found = true;
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            assert!(found, "word {word} must be in the grid");
+        }
+
+        // Registry renders Text, and a full Puzzle block compiles to printable bytes
+        let doc = registry::generate(PuzzleKind::WordSearch, 12, 0, 909_001);
+        let render = registry::render(PuzzleKind::WordSearch, &doc, false);
+        let PuzzleRender::Text { lines } = render else {
+            panic!("wordsearch must render as text")
+        };
+        assert!(lines.len() > p.size);
+
+        let document = Document {
+            title: "Woordzoeker".into(),
+            blocks: vec![DocumentBlock::Puzzle(PuzzleBlock {
+                kind: PuzzleKind::WordSearch,
+                size: 12,
+                seed: 909_001,
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        let profile = PrinterProfile::default();
+        let compiled = compile_document(&document, &profile);
+        assert!(compiled.warnings.is_empty());
+        let paper = simulate_commands(&compiled.commands, &profile);
+        assert!(paper.ink.iter().any(|&v| v > 0));
     }
 
     #[test]
