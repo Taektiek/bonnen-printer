@@ -1,0 +1,326 @@
+//! Unified puzzle registry: one trait every puzzle implements, so the document
+//! model, compiler and UI only ever talk to `PuzzleKind` / `PuzzleDef` and never
+//! to concrete puzzle types. Adding a puzzle = new module + one enum variant +
+//! one entry in `DEFS`.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use serde::{Deserialize, Serialize};
+
+use super::nonogram::{self, NonogramPuzzle};
+use super::suguru::{self, SuguruDifficulty, SuguruPuzzle};
+use super::sudoku::{self, SudokuDifficulty, SudokuPuzzle};
+
+/// Which puzzle a `PuzzleBlock` renders. Add a variant here when adding a puzzle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PuzzleKind {
+    Sudoku,
+    Suguru,
+    Nonogram,
+}
+
+impl PuzzleKind {
+    pub const ALL: &'static [PuzzleKind] = &[PuzzleKind::Sudoku, PuzzleKind::Suguru, PuzzleKind::Nonogram];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sudoku => "Sudoku",
+            Self::Suguru => "Suguru",
+            Self::Nonogram => "Nonogram",
+        }
+    }
+
+    /// Category shown as a group header in the visual puzzle picker.
+    pub fn category(self) -> &'static str {
+        match self {
+            Self::Sudoku | Self::Suguru => "Raster",
+            Self::Nonogram => "Afbeelding",
+        }
+    }
+
+    /// One-line description under the preview thumbnail in the picker.
+    pub fn blurb(self) -> &'static str {
+        match self {
+            Self::Sudoku => "9×9 rooster, 1–9 per rij/kolom/vak",
+            Self::Suguru => "Groepen met 1–5, geen gelijke buren",
+            Self::Nonogram => "Vul cellen op basis van rij/kolom-cijfers",
+        }
+    }
+}
+
+/// Concrete generated puzzle, one variant per `PuzzleKind`.
+pub enum PuzzleDoc {
+    Sudoku(SudokuPuzzle),
+    Suguru(SuguruPuzzle),
+    Nonogram(NonogramPuzzle),
+}
+
+/// How a puzzle is emitted to the printer.
+pub enum PuzzleRender {
+    /// Bit-image PNG plus the dot width to emit it at; optional solution image.
+    Bitmap {
+        png: Vec<u8>,
+        width_dots: u32,
+        solution: Option<(Vec<u8>, u32)>,
+    },
+    /// Plain text lines (for word-style puzzles that need no bitmap).
+    Text { lines: Vec<String> },
+}
+
+/// Subtitle line printed under the header (difficulty, size, seed, ...).
+pub struct PuzzleMeta {
+    pub subtitle: String,
+}
+
+/// Static description + generator + renderer for one puzzle type.
+pub trait PuzzleDef: Send + Sync {
+    fn kind(&self) -> PuzzleKind;
+    fn label(&self) -> &'static str;
+    fn category(&self) -> &'static str;
+    fn blurb(&self) -> &'static str;
+    /// Selectable grid sizes; `default_size` is `sizes()[0]`.
+    fn sizes(&self) -> &'static [usize];
+    fn default_size(&self) -> usize {
+        self.sizes()[0]
+    }
+    /// Selectable difficulty labels (empty = no difficulty setting).
+    fn difficulties(&self) -> &'static [&'static str];
+    fn generate(&self, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc;
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta;
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender;
+    /// Small thumbnail PNG for the visual picker (fixed seed, cached).
+    fn preview_png(&self) -> Vec<u8>;
+}
+
+pub struct SudokuDef;
+impl PuzzleDef for SudokuDef {
+    fn kind(&self) -> PuzzleKind {
+        PuzzleKind::Sudoku
+    }
+    fn label(&self) -> &'static str {
+        "Sudoku"
+    }
+    fn category(&self) -> &'static str {
+        "Raster"
+    }
+    fn blurb(&self) -> &'static str {
+        PuzzleKind::Sudoku.blurb()
+    }
+    fn sizes(&self) -> &'static [usize] {
+        &[9]
+    }
+    fn difficulties(&self) -> &'static [&'static str] {
+        &["Makkelijk", "Gemiddeld", "Moeilijk", "Expert"]
+    }
+    fn generate(&self, _size: usize, difficulty: u8, seed: u64) -> PuzzleDoc {
+        let d = SudokuDifficulty::ALL[(difficulty as usize) % SudokuDifficulty::ALL.len()];
+        PuzzleDoc::Sudoku(sudoku::generate_sudoku_cached(d, seed))
+    }
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
+        if let PuzzleDoc::Sudoku(p) = doc {
+            PuzzleMeta {
+                subtitle: format!(
+                    "{} | {} cijfers | #{}",
+                    p.difficulty.label_nl(),
+                    p.clue_count,
+                    p.seed % 1_000_000
+                ),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+        if let PuzzleDoc::Sudoku(p) = doc {
+            let grid = if show_solution { &p.solution } else { &p.puzzle };
+            let png = sudoku::render_sudoku_png(grid, 19);
+            let width_dots = 189;
+            let solution = if show_solution {
+                None
+            } else {
+                Some((sudoku::render_sudoku_png(&p.solution, 19), 189))
+            };
+            PuzzleRender::Bitmap {
+                png,
+                width_dots,
+                solution,
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn preview_png(&self) -> Vec<u8> {
+        let p = sudoku::generate_sudoku_cached(SudokuDifficulty::Medium, 424_242);
+        sudoku::render_sudoku_png(&p.puzzle, 9)
+    }
+}
+
+pub struct SuguruDef;
+impl PuzzleDef for SuguruDef {
+    fn kind(&self) -> PuzzleKind {
+        PuzzleKind::Suguru
+    }
+    fn label(&self) -> &'static str {
+        "Suguru / Tectonic"
+    }
+    fn category(&self) -> &'static str {
+        "Raster"
+    }
+    fn blurb(&self) -> &'static str {
+        PuzzleKind::Suguru.blurb()
+    }
+    fn sizes(&self) -> &'static [usize] {
+        &[5, 6, 7]
+    }
+    fn difficulties(&self) -> &'static [&'static str] {
+        &["Makkelijk", "Gemiddeld", "Moeilijk"]
+    }
+    fn generate(&self, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc {
+        let d = SuguruDifficulty::ALL[(difficulty as usize) % SuguruDifficulty::ALL.len()];
+        PuzzleDoc::Suguru(suguru::generate_suguru_cached(size, d, seed))
+    }
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
+        if let PuzzleDoc::Suguru(p) = doc {
+            PuzzleMeta {
+                subtitle: format!(
+                    "{0}x{0} | {1} | #{2}",
+                    p.size,
+                    p.difficulty.label_nl(),
+                    p.seed % 1_000_000
+                ),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+        if let PuzzleDoc::Suguru(p) = doc {
+            let cell_px = (182 / p.size as u32).clamp(22, 34);
+            let sol_cell = (130 / p.size as u32).clamp(16, 24);
+            let png = suguru::render_suguru_png(p, show_solution, cell_px);
+            let width_dots = 192;
+            let solution = if show_solution {
+                None
+            } else {
+                Some((suguru::render_suguru_png(p, true, sol_cell), 140))
+            };
+            PuzzleRender::Bitmap {
+                png,
+                width_dots,
+                solution,
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn preview_png(&self) -> Vec<u8> {
+        let p = suguru::generate_suguru_cached(6, SuguruDifficulty::Medium, 424_242);
+        suguru::render_suguru_png(&p, false, 10)
+    }
+}
+
+pub struct NonogramDef;
+impl PuzzleDef for NonogramDef {
+    fn kind(&self) -> PuzzleKind {
+        PuzzleKind::Nonogram
+    }
+    fn label(&self) -> &'static str {
+        "Nonogram (Picross)"
+    }
+    fn category(&self) -> &'static str {
+        "Afbeelding"
+    }
+    fn blurb(&self) -> &'static str {
+        PuzzleKind::Nonogram.blurb()
+    }
+    fn sizes(&self) -> &'static [usize] {
+        &[5, 8, 10]
+    }
+    fn difficulties(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn generate(&self, size: usize, _difficulty: u8, seed: u64) -> PuzzleDoc {
+        PuzzleDoc::Nonogram(nonogram::generate_nonogram_cached(size, seed))
+    }
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
+        if let PuzzleDoc::Nonogram(p) = doc {
+            PuzzleMeta {
+                subtitle: format!("{0}x{0} | #{1}", p.size, p.seed % 1_000_000),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+        if let PuzzleDoc::Nonogram(p) = doc {
+            let cell_px = if p.size <= 5 {
+                20
+            } else if p.size <= 8 {
+                15
+            } else {
+                13
+            };
+            let png = nonogram::render_nonogram_png(p, show_solution, cell_px);
+            let width_dots = 196;
+            let solution = if show_solution {
+                None
+            } else {
+                Some((nonogram::render_nonogram_png(p, true, 10), 150))
+            };
+            PuzzleRender::Bitmap {
+                png,
+                width_dots,
+                solution,
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn preview_png(&self) -> Vec<u8> {
+        let p = nonogram::generate_nonogram_cached(8, 424_242);
+        nonogram::render_nonogram_png(&p, false, 8)
+    }
+}
+
+/// All registered puzzles, in picker order.
+pub static DEFS: &[&dyn PuzzleDef] = &[
+    &SudokuDef as &dyn PuzzleDef,
+    &SuguruDef as &dyn PuzzleDef,
+    &NonogramDef as &dyn PuzzleDef,
+];
+
+pub fn def_for(kind: PuzzleKind) -> &'static dyn PuzzleDef {
+    DEFS.iter()
+        .find(|d| d.kind() == kind)
+        .copied()
+        .expect("unknown puzzle kind")
+}
+
+pub fn generate(kind: PuzzleKind, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc {
+    def_for(kind).generate(size, difficulty, seed)
+}
+
+pub fn render(kind: PuzzleKind, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+    def_for(kind).render(doc, show_solution)
+}
+
+pub fn meta(kind: PuzzleKind, doc: &PuzzleDoc) -> PuzzleMeta {
+    def_for(kind).meta(doc)
+}
+
+/// Cached preview thumbnail per kind (fixed seed so the picker is stable).
+pub fn preview_png(kind: PuzzleKind) -> Vec<u8> {
+    static CACHE: OnceLock<Mutex<HashMap<PuzzleKind, Vec<u8>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(png) = guard.get(&kind) {
+            return png.clone();
+        }
+    }
+    let png = def_for(kind).preview_png();
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(kind, png.clone());
+    }
+    png
+}

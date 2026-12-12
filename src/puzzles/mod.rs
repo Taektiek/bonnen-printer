@@ -1,4 +1,5 @@
 pub mod nonogram;
+pub mod registry;
 pub mod sudoku;
 pub mod suguru;
 
