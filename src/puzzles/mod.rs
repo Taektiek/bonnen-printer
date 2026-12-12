@@ -3,6 +3,7 @@ pub mod hitori;
 pub mod nonogram;
 pub mod nurikabe;
 pub mod registry;
+pub mod shikaku;
 pub mod rng;
 pub mod sudoku;
 pub mod suguru;
@@ -182,6 +183,23 @@ mod tests {
         };
         assert!(image::load_from_memory(&png).is_ok());
         let _ = render_nurikabe_png(&p, true, 12);
+    }
+
+    #[test]
+    fn test_shikaku_is_valid_and_renders() {
+        use super::registry::{self, PuzzleKind, PuzzleRender};
+        use super::shikaku::{generate_shikaku, render_shikaku_png, validate_shikaku};
+
+        let p = generate_shikaku(8, 777_001);
+        assert!(validate_shikaku(&p), "shikaku rectangles must tile the grid");
+
+        let doc = registry::generate(PuzzleKind::Shikaku, 8, 0, 777_001);
+        let render = registry::render(PuzzleKind::Shikaku, &doc, false);
+        let PuzzleRender::Bitmap { png, .. } = render else {
+            panic!("shikaku must render as bitmap")
+        };
+        assert!(image::load_from_memory(&png).is_ok());
+        let _ = render_shikaku_png(&p, true, 12);
     }
 
     #[test]

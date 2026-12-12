@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::hitori::{self, HitoriPuzzle};
 use super::nonogram::{self, NonogramPuzzle};
 use super::nurikabe::{self, NurikabePuzzle};
+use super::shikaku::{self, ShikakuPuzzle};
 use super::suguru::{self, SuguruDifficulty, SuguruPuzzle};
 use super::sudoku::{self, SudokuDifficulty, SudokuPuzzle};
 
@@ -22,6 +23,7 @@ pub enum PuzzleKind {
     Nonogram,
     Hitori,
     Nurikabe,
+    Shikaku,
 }
 
 impl PuzzleKind {
@@ -31,6 +33,7 @@ impl PuzzleKind {
         PuzzleKind::Nonogram,
         PuzzleKind::Hitori,
         PuzzleKind::Nurikabe,
+        PuzzleKind::Shikaku,
     ];
 
     pub fn label(self) -> &'static str {
@@ -40,6 +43,7 @@ impl PuzzleKind {
             Self::Nonogram => "Nonogram",
             Self::Hitori => "Hitori",
             Self::Nurikabe => "Nurikabe",
+            Self::Shikaku => "Shikaku",
         }
     }
 
@@ -50,6 +54,7 @@ impl PuzzleKind {
             Self::Nonogram => "Afbeelding",
             Self::Hitori => "Getallen",
             Self::Nurikabe => "Schaduw",
+            Self::Shikaku => "Vakken",
         }
     }
 
@@ -61,6 +66,7 @@ impl PuzzleKind {
             Self::Nonogram => "Vul cellen op basis van rij/kolom-cijfers",
             Self::Hitori => "Streep dubbelen weg per rij en kolom",
             Self::Nurikabe => "Eilanden met grootte-cijfers in een zee",
+            Self::Shikaku => "Verdeel het rooster in rechthoeken",
         }
     }
 }
@@ -72,6 +78,7 @@ pub enum PuzzleDoc {
     Nonogram(NonogramPuzzle),
     Hitori(HitoriPuzzle),
     Nurikabe(NurikabePuzzle),
+    Shikaku(ShikakuPuzzle),
 }
 
 /// How a puzzle is emitted to the printer.
@@ -415,6 +422,63 @@ impl PuzzleDef for NurikabeDef {
     }
 }
 
+pub struct ShikakuDef;
+impl PuzzleDef for ShikakuDef {
+    fn kind(&self) -> PuzzleKind {
+        PuzzleKind::Shikaku
+    }
+    fn label(&self) -> &'static str {
+        "Shikaku"
+    }
+    fn category(&self) -> &'static str {
+        "Vakken"
+    }
+    fn blurb(&self) -> &'static str {
+        PuzzleKind::Shikaku.blurb()
+    }
+    fn sizes(&self) -> &'static [usize] {
+        &[7, 8, 9, 10]
+    }
+    fn difficulties(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn generate(&self, size: usize, _difficulty: u8, seed: u64) -> PuzzleDoc {
+        PuzzleDoc::Shikaku(shikaku::generate_shikaku_cached(size, seed))
+    }
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
+        if let PuzzleDoc::Shikaku(p) = doc {
+            PuzzleMeta {
+                subtitle: format!("{0}x{0} | {1} vakken | #{2}", p.size, p.rects.len(), p.seed % 1_000_000),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+        if let PuzzleDoc::Shikaku(p) = doc {
+            let cell_px = (200 / p.size as u32).clamp(18, 26);
+            let png = shikaku::render_shikaku_png(p, show_solution, cell_px);
+            let sol_cell = (140 / p.size as u32).clamp(12, 18);
+            let solution = if show_solution {
+                None
+            } else {
+                Some((shikaku::render_shikaku_png(p, true, sol_cell), 150))
+            };
+            PuzzleRender::Bitmap {
+                png,
+                width_dots: 210,
+                solution,
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn preview_png(&self) -> Vec<u8> {
+        let p = shikaku::generate_shikaku_cached(8, 424_242);
+        shikaku::render_shikaku_png(&p, true, 10)
+    }
+}
+
 /// All registered puzzles, in picker order.
 pub static DEFS: &[&dyn PuzzleDef] = &[
     &SudokuDef as &dyn PuzzleDef,
@@ -422,6 +486,7 @@ pub static DEFS: &[&dyn PuzzleDef] = &[
     &NonogramDef as &dyn PuzzleDef,
     &HitoriDef as &dyn PuzzleDef,
     &NurikabeDef as &dyn PuzzleDef,
+    &ShikakuDef as &dyn PuzzleDef,
 ];
 
 pub fn def_for(kind: PuzzleKind) -> &'static dyn PuzzleDef {

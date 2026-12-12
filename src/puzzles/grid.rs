@@ -61,6 +61,28 @@ impl GridRenderer {
         }
     }
 
+    /// Draw a 3px border around the rectangle of cells (r, c, w, h).
+    pub fn rect_border(&mut self, r: usize, c: usize, w: usize, h: usize) {
+        let x0 = self.line_pos[c];
+        let y0 = self.line_pos[r];
+        let x1 = self.line_pos[c + w] + self.thick[c + w].saturating_sub(1);
+        let y1 = self.line_pos[r + h] + self.thick[r + h].saturating_sub(1);
+        let (dim, _) = self.img.dimensions();
+        let mut line = |x0: u32, y0: u32, x1: u32, y1: u32| {
+            for y in y0..=y1.min(dim - 1) {
+                for x in x0..=x1.min(dim - 1) {
+                    self.img.put_pixel(x, y, BLACK);
+                }
+            }
+        };
+        for t in 0..3 {
+            line(x0, y0 + t, x1, y0 + t); // top
+            line(x0, y1.saturating_sub(t), x1, y1.saturating_sub(t)); // bottom
+            line(x0 + t, y0, x0 + t, y1); // left
+            line(x1.saturating_sub(t), y0, x1.saturating_sub(t), y1); // right
+        }
+    }
+
     pub fn fill_cell(&mut self, r: usize, c: usize) {
         let x0 = self.line_pos[c] + self.thick[c];
         let y0 = self.line_pos[r] + self.thick[r];
@@ -102,6 +124,31 @@ impl GridRenderer {
     pub fn digit(&mut self, r: usize, c: usize, d: u8) {
         if (1..=9).contains(&d) {
             self.glyph(r, c, (b'0' + d) as char);
+        }
+    }
+
+    /// Draw a two-digit number (scale 1) centered in a cell.
+    pub fn digits2(&mut self, r: usize, c: usize, value: u16) {
+        let d1 = (b'0' + (value / 10) as u8) as char;
+        let d2 = (b'0' + (value % 10) as u8) as char;
+        let x0 = self.line_pos[c] + self.thick[c];
+        let y0 = self.line_pos[r] + self.thick[r];
+        let ox = x0 + (self.cell_px.saturating_sub(11)) / 2;
+        let oy = y0 + (self.cell_px.saturating_sub(7)) / 2;
+        let (w, h) = self.img.dimensions();
+        for (i, ch) in [d1, d2].iter().enumerate() {
+            let cols = glyph_columns_msb_top(*ch);
+            for (ci, &col_byte) in cols.iter().enumerate() {
+                for row in 0..7 {
+                    if (col_byte & (1 << (7 - row))) != 0 {
+                        let px = ox + (i as u32) * 6 + ci as u32;
+                        let py = oy + row as u32;
+                        if px < w && py < h {
+                            self.img.put_pixel(px, py, BLACK);
+                        }
+                    }
+                }
+            }
         }
     }
 
