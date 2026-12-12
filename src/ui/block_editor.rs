@@ -1109,13 +1109,15 @@ fn edit_puzzle_block(
     let mut changed = false;
 
     ui.label(egui::RichText::new("Kies een puzzel:").strong());
-    // Compact scrollable picker so the puzzle settings stay within reach
+    // Live search above the picker; compact scrollable grid below it so the
+    // puzzle settings stay within reach
+    let query = crate::ui::puzzle_picker::puzzle_search_box(ui, "block_editor_search");
     let picker_changed = egui::ScrollArea::vertical()
         .id_salt("puzzle_picker_scroll")
         .max_height(320.0)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 2)
+            crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 2, &query)
         })
         .inner;
     if picker_changed {

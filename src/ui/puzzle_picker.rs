@@ -125,17 +125,30 @@ pub fn puzzle_thumb(
     );
 }
 
+/// Case-insensitive live filter: matches against label, blurb and category.
+fn matches_query(kind: PuzzleKind, q: &str) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    kind.label().to_lowercase().contains(q)
+        || kind.blurb().to_lowercase().contains(q)
+        || kind.category().to_lowercase().contains(q)
+}
+
 /// Render the visual picker grid, grouped by category. Returns true when the
 /// selection changed. `max_cols` caps the column count; the actual count is
 /// derived from the available width so cards never overflow the panel.
+/// `query` filters the visible cards live (empty = show all).
 pub fn puzzle_picker_grid(
     ui: &mut egui::Ui,
     thumbs: &mut ThumbCache,
     selected: &mut PuzzleKind,
     max_cols: usize,
+    query: &str,
 ) -> bool {
     let mut changed = false;
     let ctx = ui.ctx().clone();
+    let q = query.trim().to_lowercase();
 
     let cols = (((ui.available_width() / (CARD_W + GAP)).floor() as usize)
         .max(1))
@@ -150,7 +163,29 @@ pub fn puzzle_picker_grid(
         }
     }
 
+    let visible: Vec<PuzzleKind> = PuzzleKind::ALL
+        .iter()
+        .copied()
+        .filter(|k| matches_query(*k, &q))
+        .collect();
+
+    if !q.is_empty() {
+        ui.weak(format!(
+            "{} van {} puzzels",
+            visible.len(),
+            PuzzleKind::ALL.len()
+        ));
+        ui.add_space(2.0);
+    }
+    if visible.is_empty() {
+        ui.weak(format!("Geen puzzels gevonden voor \"{query}\""));
+        return changed;
+    }
+
     for cat in categories {
+        if !visible.iter().any(|k| k.category() == cat) {
+            continue;
+        }
         ui.add_space(6.0);
         ui.label(
             egui::RichText::new(cat.to_uppercase())
@@ -166,7 +201,7 @@ pub fn puzzle_picker_grid(
             .spacing(egui::vec2(GAP, GAP))
             .show(ui, |ui| {
                 let mut count = 0;
-                for kind in PuzzleKind::ALL {
+                for kind in &visible {
                     if kind.category() != cat {
                         continue;
                     }
@@ -182,4 +217,20 @@ pub fn puzzle_picker_grid(
             });
     }
     changed
+}
+
+/// A single-line search box whose text is persisted in egui's temp memory under
+/// `id`, so callers don't need to own the state. Returns the current query.
+pub fn puzzle_search_box(ui: &mut egui::Ui, id_salt: &str) -> String {
+    let id = ui.id().with(id_salt);
+    let mut query = ui
+        .data_mut(|d| d.get_temp::<String>(id))
+        .unwrap_or_default();
+    ui.add(
+        egui::TextEdit::singleline(&mut query)
+            .hint_text("Zoek puzzel…")
+            .desired_width(ui.available_width()),
+    );
+    ui.data_mut(|d| d.insert_temp(id, query.clone()));
+    query
 }

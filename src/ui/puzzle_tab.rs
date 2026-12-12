@@ -9,7 +9,7 @@ use crate::document::profile::PrinterProfile;
 use crate::puzzles::registry::{self, PuzzleKind};
 use crate::puzzles::sudoku::next_random_seed;
 use crate::ui::printer_panel::PrinterPanelState;
-use crate::ui::puzzle_picker::{ThumbCache, puzzle_picker_grid};
+use crate::ui::puzzle_picker::{ThumbCache, puzzle_picker_grid, puzzle_search_box};
 
 /// State for the one-click puzzle workspace tab.
 pub struct PuzzleTabState {
@@ -55,11 +55,12 @@ pub fn show_puzzle_tab(
     ui.columns(2, |cols| {
         // Left panel: puzzle selection
         let ui = &mut cols[0];
+        let query = puzzle_search_box(ui, "puzzle_tab_search");
         egui::ScrollArea::vertical()
             .id_salt("puzzle_tab_picker_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                if puzzle_picker_grid(ui, thumbs, &mut state.kind, 3) {
+                if puzzle_picker_grid(ui, thumbs, &mut state.kind, 3, &query) {
                     state.size = 0;
                 }
             });
