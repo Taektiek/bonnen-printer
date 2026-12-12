@@ -72,7 +72,7 @@ impl PuzzleKind {
     pub fn blurb(self) -> &'static str {
         match self {
             Self::Sudoku => "9×9 rooster, 1–9 per rij/kolom/vak",
-            Self::Suguru => "Groepen met 1–5, geen gelijke buren",
+            Self::Suguru => "Langwerpig rooster: groepen met 1–5, geen gelijke buren",
             Self::Nonogram => "Vul cellen op basis van rij/kolom-cijfers",
             Self::Hitori => "Streep dubbelen weg per rij en kolom",
             Self::Nurikabe => "Eilanden met grootte-cijfers in een zee",
@@ -224,7 +224,7 @@ impl PuzzleDef for SuguruDef {
         PuzzleKind::Suguru.blurb()
     }
     fn sizes(&self) -> &'static [usize] {
-        &[5, 6, 7]
+        &[6, 8]
     }
     fn difficulties(&self) -> &'static [&'static str] {
         &["Makkelijk", "Gemiddeld", "Moeilijk"]
@@ -237,8 +237,9 @@ impl PuzzleDef for SuguruDef {
         if let PuzzleDoc::Suguru(p) = doc {
             PuzzleMeta {
                 subtitle: format!(
-                    "{0}x{0} | {1} | #{2}",
+                    "{}x{} | {} | #{}",
                     p.size,
+                    p.height,
                     p.difficulty.label_nl(),
                     p.seed % 1_000_000
                 ),

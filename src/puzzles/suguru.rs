@@ -1,3 +1,8 @@
+//! Suguru (Tectonic) puzzle adapter. Generation is delegated to the adapted
+//! tectonic-rs pipeline (`super::tectonic`), which scales efficiently to tall
+//! rectangular boards — so we print tall, narrow Sugurus that use the receipt's
+//! length instead of its width. Rendering stays local (bitmap PNG).
+
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::{Mutex, OnceLock};
@@ -5,6 +10,10 @@ use std::sync::{Mutex, OnceLock};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
+use super::tectonic::deductive::deductive_solve;
+use super::tectonic::exact;
+use super::tectonic::large::{generate_large, LargeConfig};
+use super::tectonic::model::Board;
 use crate::simulator::font5x7::glyph_columns_msb_top;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -26,19 +35,22 @@ impl SuguruDifficulty {
         }
     }
 
-    /// Approximate fraction of cells kept as initial clues.
-    fn target_clue_ratio(self) -> f32 {
+    /// Deductive tier budget passed to the carving pipeline.
+    fn max_tier(self) -> u8 {
         match self {
-            Self::Easy => 0.45,
-            Self::Medium => 0.32,
-            Self::Hard => 0.22,
+            Self::Easy => 2,
+            Self::Medium => 3,
+            Self::Hard => 4,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuguruPuzzle {
+    /// Grid width in cells (always even, 6..=8).
     pub size: usize,
+    /// Grid height in cells (tall: 4x the width).
+    pub height: usize,
     /// Cage ID for each cell `[r * size + c]`.
     pub cages: Vec<usize>,
     /// Size (1..=5) of each cage.
@@ -52,226 +64,52 @@ pub struct SuguruPuzzle {
     pub clue_count: usize,
 }
 
-struct Rng(u64);
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed.wrapping_add(0xD1B5_4A32_D192_ED03))
-    }
-    fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-    fn shuffle<T>(&mut self, slice: &mut [T]) {
-        for i in (1..slice.len()).rev() {
-            let j = (self.next_u64() as usize) % (i + 1);
-            slice.swap(i, j);
-        }
-    }
+/// Map the UI `size` to a tall rectangular board: width is `size` rounded to an
+/// even number in 6..=8, height is 4x the width (even, clamped to 12..=40).
+fn dims(size: usize) -> (usize, usize) {
+    let w = (size.clamp(6, 8) / 2) * 2;
+    let h = ((w * 4).clamp(12, 40) / 2) * 2;
+    (w, h)
 }
 
-/// Partition an `n x n` grid into connected polyomino cages of size 1..=5.
-fn generate_cages(n: usize, rng: &mut Rng) -> (Vec<usize>, Vec<usize>) {
-    let total = n * n;
-    let mut cages = vec![usize::MAX; total];
-    let mut cage_sizes = Vec::new();
-    let mut order: Vec<usize> = (0..total).collect();
-    rng.shuffle(&mut order);
-
-    for start in order {
-        if cages[start] != usize::MAX {
-            continue;
-        }
-        let cage_id = cage_sizes.len();
-        // Prefer cages of size 3..=5
-        let target_size = 3 + (rng.next_u64() as usize % 3); // 3, 4, or 5
-        let mut members = vec![start];
-        cages[start] = cage_id;
-
-        while members.len() < target_size {
-            let mut candidates = Vec::new();
-            for &cell in &members {
-                let r = cell / n;
-                let c = cell % n;
-                for (dr, dc) in [(-1isize, 0), (1, 0), (0, -1), (0, 1)] {
-                    let nr = r as isize + dr;
-                    let nc = c as isize + dc;
-                    if nr >= 0 && (nr as usize) < n && nc >= 0 && (nc as usize) < n {
-                        let ni = nr as usize * n + nc as usize;
-                        if cages[ni] == usize::MAX && !candidates.contains(&ni) {
-                            candidates.push(ni);
-                        }
-                    }
-                }
-            }
-            if candidates.is_empty() {
-                break;
-            }
-            let pick = candidates[(rng.next_u64() as usize) % candidates.len()];
-            cages[pick] = cage_id;
-            members.push(pick);
-        }
-        cage_sizes.push(members.len());
-    }
-
-    // Merge isolated size-1 cages into a neighboring cage of size < 5 if possible
-    for idx in 0..total {
-        let cid = cages[idx];
-        if cage_sizes[cid] == 1 {
-            let r = idx / n;
-            let c = idx % n;
-            for (dr, dc) in [(-1isize, 0), (1, 0), (0, -1), (0, 1)] {
-                let nr = r as isize + dr;
-                let nc = c as isize + dc;
-                if nr >= 0 && (nr as usize) < n && nc >= 0 && (nc as usize) < n {
-                    let ncid = cages[nr as usize * n + nc as usize];
-                    if ncid != cid && cage_sizes[ncid] < 5 {
-                        cages[idx] = ncid;
-                        cage_sizes[ncid] += 1;
-                        cage_sizes[cid] = 0;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    (cages, cage_sizes)
+fn to_board(p: &SuguruPuzzle) -> Board {
+    Board::new(
+        p.height,
+        p.size,
+        p.cages.iter().map(|&c| c as u32).collect(),
+    )
 }
 
-fn is_valid_suguru(
-    n: usize,
-    cages: &[usize],
-    cage_members: &[Vec<usize>],
-    board: &[u8],
-    idx: usize,
-    val: u8,
-) -> bool {
-    let cid = cages[idx];
-    for &m in &cage_members[cid] {
-        if m != idx && board[m] == val {
-            return false;
-        }
-    }
-    let r = (idx / n) as isize;
-    let c = (idx % n) as isize;
-    // 8-neighbor rule (orthogonal + diagonal)
-    for dr in -1..=1 {
-        for dc in -1..=1 {
-            if dr == 0 && dc == 0 {
-                continue;
-            }
-            let nr = r + dr;
-            let nc = c + dc;
-            if nr >= 0 && (nr as usize) < n && nc >= 0 && (nc as usize) < n {
-                if board[nr as usize * n + nc as usize] == val {
-                    return false;
-                }
-            }
-        }
-    }
-    true
-}
-
-fn fill_suguru(
-    n: usize,
-    cages: &[usize],
-    cage_sizes: &[usize],
-    cage_members: &[Vec<usize>],
-    board: &mut [u8],
-    rng: &mut Rng,
-) -> bool {
-    // Pick empty cell with smallest cage / fewest options
-    let mut best: Option<(usize, Vec<u8>)> = None;
-    for idx in 0..(n * n) {
-        if board[idx] == 0 {
-            let max_v = cage_sizes[cages[idx]] as u8;
-            let mut opts = Vec::new();
-            for v in 1..=max_v {
-                if is_valid_suguru(n, cages, cage_members, board, idx, v) {
-                    opts.push(v);
-                }
-            }
-            if opts.is_empty() {
-                return false;
-            }
-            if best.is_none() || opts.len() < best.as_ref().unwrap().1.len() {
-                best = Some((idx, opts));
-                if best.as_ref().unwrap().1.len() == 1 {
-                    break;
-                }
-            }
-        }
-    }
-
-    let Some((idx, mut opts)) = best else {
-        return true;
+/// Generate a valid Suguru (Tectonic) puzzle with a unique solution, using the
+/// scalable tectonic pipeline (constructive witness + patch-parallel carving +
+/// deductive repair, which guarantees a unique, deductively solvable puzzle).
+pub fn generate_suguru(size: usize, difficulty: SuguruDifficulty, seed: u64) -> SuguruPuzzle {
+    let (w, h) = dims(size);
+    let cfg = LargeConfig {
+        max_tier: difficulty.max_tier(),
+        core: 10,
+        halo: 6,
+        workers: 4,
+        reshape_iters_per_cell: 100,
+        exact_verify: false,
     };
-
-    rng.shuffle(&mut opts);
-    for v in opts {
-        board[idx] = v;
-        if fill_suguru(n, cages, cage_sizes, cage_members, board, rng) {
-            return true;
-        }
-        board[idx] = 0;
+    let p = generate_large(h, w, seed, &cfg)
+        .unwrap_or_else(|e| panic!("tectonic generation failed for {w}x{h} seed {seed}: {e}"));
+    let b = &p.board;
+    SuguruPuzzle {
+        size: w,
+        height: h,
+        cages: b.region.iter().map(|&r| r as usize).collect(),
+        cage_sizes: b.region_size.iter().map(|&s| s as usize).collect(),
+        puzzle: p.clues.iter().map(|c| c.unwrap_or(0)).collect(),
+        solution: p.solution.clone(),
+        difficulty,
+        seed,
+        clue_count: p.clue_count(),
     }
-    false
 }
 
-pub fn count_suguru_solutions(
-    n: usize,
-    cages: &[usize],
-    cage_sizes: &[usize],
-    cage_members: &[Vec<usize>],
-    board: &mut [u8],
-    limit: usize,
-) -> usize {
-    let mut best: Option<(usize, u8, u8)> = None;
-    for idx in 0..(n * n) {
-        if board[idx] == 0 {
-            let max_v = cage_sizes[cages[idx]] as u8;
-            let mut mask = 0u8;
-            let mut cnt = 0u8;
-            for v in 1..=max_v {
-                if is_valid_suguru(n, cages, cage_members, board, idx, v) {
-                    mask |= 1 << v;
-                    cnt += 1;
-                }
-            }
-            if cnt == 0 {
-                return 0;
-            }
-            if best.is_none() || cnt < best.unwrap().2 {
-                best = Some((idx, mask, cnt));
-                if cnt == 1 {
-                    break;
-                }
-            }
-        }
-    }
-
-    let Some((idx, mask, _)) = best else {
-        return 1;
-    };
-
-    let mut total = 0;
-    for v in 1..=5u8 {
-        if (mask & (1 << v)) != 0 {
-            board[idx] = v;
-            total += count_suguru_solutions(n, cages, cage_sizes, cage_members, board, limit - total);
-            board[idx] = 0;
-            if total >= limit {
-                return total;
-            }
-        }
-    }
-    total
-}
-
-static SUGURU_CACHE: OnceLock<Mutex<HashMap<(usize, SuguruDifficulty, u64), SuguruPuzzle>>> =
+static SUGURU_CACHE: OnceLock<Mutex<HashMap<(usize, usize, SuguruDifficulty, u64), SuguruPuzzle>>> =
     OnceLock::new();
 
 pub fn generate_suguru_cached(
@@ -279,84 +117,73 @@ pub fn generate_suguru_cached(
     difficulty: SuguruDifficulty,
     seed: u64,
 ) -> SuguruPuzzle {
-    let n = size.clamp(5, 7);
+    let (w, h) = dims(size);
     let cache = SUGURU_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock() {
-        if let Some(p) = guard.get(&(n, difficulty, seed)) {
+        if let Some(p) = guard.get(&(w, h, difficulty, seed)) {
             return p.clone();
         }
     }
-    let p = generate_suguru(n, difficulty, seed);
+    let p = generate_suguru(size, difficulty, seed);
     if let Ok(mut guard) = cache.lock() {
         if guard.len() > 64 {
             guard.clear();
         }
-        guard.insert((n, difficulty, seed), p.clone());
+        guard.insert((w, h, difficulty, seed), p.clone());
     }
     p
 }
 
-/// Generate a valid Suguru (Tectonic) puzzle with a guaranteed unique solution.
-pub fn generate_suguru(size: usize, difficulty: SuguruDifficulty, seed: u64) -> SuguruPuzzle {
-    let n = size.clamp(5, 7);
-    let mut rng = Rng::new(seed);
-
-    let (cages, cage_sizes, cage_members, solution) = loop {
-        let (cages, cage_sizes) = generate_cages(n, &mut rng);
-        let mut cage_members = vec![Vec::new(); cage_sizes.len()];
-        for (idx, &cid) in cages.iter().enumerate() {
-            cage_members[cid].push(idx);
-        }
-        let mut sol = vec![0u8; n * n];
-        if fill_suguru(n, &cages, &cage_sizes, &cage_members, &mut sol, &mut rng) {
-            break (cages, cage_sizes, cage_members, sol);
-        }
-    };
-
-    let mut puzzle = solution.clone();
-    let mut order: Vec<usize> = (0..(n * n)).collect();
-    rng.shuffle(&mut order);
-
-    let target_clues = ((n * n) as f32 * difficulty.target_clue_ratio()).round() as usize;
-    let mut clues = n * n;
-
-    for idx in order {
-        if clues <= target_clues {
-            break;
-        }
-        let backup = puzzle[idx];
-        puzzle[idx] = 0;
-        let mut test = puzzle.clone();
-        if count_suguru_solutions(n, &cages, &cage_sizes, &cage_members, &mut test, 2) == 1 {
-            clues -= 1;
-        } else {
-            puzzle[idx] = backup;
-        }
+/// Check the stored solution against all Suguru rules and the clues.
+pub fn validate_suguru(p: &SuguruPuzzle) -> bool {
+    let board = to_board(p);
+    if !board.is_valid_solution(&p.solution) {
+        return false;
     }
-
-    SuguruPuzzle {
-        size: n,
-        cages,
-        cage_sizes,
-        puzzle,
-        solution,
-        difficulty,
-        seed,
-        clue_count: clues,
-    }
+    p.puzzle
+        .iter()
+        .zip(p.solution.iter())
+        .all(|(&clue, &sol)| clue == 0 || clue == sol)
 }
 
-/// Render a Suguru grid PNG with thick 3px cage borders and thin 1px internal cell lines.
+/// Exact uniqueness check: count solutions of the clue grid up to `limit`.
+pub fn count_suguru_solutions(p: &SuguruPuzzle, limit: usize) -> usize {
+    let board = to_board(p);
+    let clues: Vec<Option<u8>> = p
+        .puzzle
+        .iter()
+        .map(|&v| if v == 0 { None } else { Some(v) })
+        .collect();
+    exact::solve(&board, &clues, limit).count
+}
+
+/// The carved puzzle must be fully solvable by sound deductive rules alone
+/// (this is what guarantees uniqueness in the large pipeline).
+pub fn deductively_solvable(p: &SuguruPuzzle) -> bool {
+    let board = to_board(p);
+    let clues: Vec<Option<u8>> = p
+        .puzzle
+        .iter()
+        .map(|&v| if v == 0 { None } else { Some(v) })
+        .collect();
+    let st = deductive_solve(&board, &clues, 4);
+    st.solved && !st.contradiction
+}
+
+/// Render a Suguru grid PNG (rectangular: `size` wide x `height` tall) with
+/// thick 3px cage borders and thin 1px internal cell lines.
 pub fn render_suguru_png(p: &SuguruPuzzle, show_solution: bool, cell_px: u32) -> Vec<u8> {
-    let n = p.size as u32;
+    let w = p.size as u32;
+    let h = p.height as u32;
     let pad = 2u32;
-    let total = n * cell_px + pad * 2 + 1;
-    let mut img = RgbaImage::from_pixel(total, total, Rgba([255, 255, 255, 255]));
+    let total_w = w * cell_px + pad * 2 + 1;
+    let total_h = h * cell_px + pad * 2 + 1;
+    let mut img = RgbaImage::from_pixel(total_w, total_h, Rgba([255, 255, 255, 255]));
     let black = Rgba([0, 0, 0, 255]);
 
     let draw_rect = |img: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1: u32| {
-        for y in y0..=y1.min(total - 1) {
-            for x in x0..=x1.min(total - 1) {
+        for y in y0..=y1.min(total_h - 1) {
+            for x in x0..=x1.min(total_w - 1) {
                 img.put_pixel(x, y, black);
             }
         }
@@ -364,14 +191,15 @@ pub fn render_suguru_png(p: &SuguruPuzzle, show_solution: bool, cell_px: u32) ->
 
     // Draw outer thick frame
     let o0 = pad;
-    let o1 = pad + n * cell_px;
-    draw_rect(&mut img, o0, o0, o1, o0 + 2);
-    draw_rect(&mut img, o0, o1 - 2, o1, o1);
-    draw_rect(&mut img, o0, o0, o0 + 2, o1);
-    draw_rect(&mut img, o1 - 2, o0, o1, o1);
+    let o1x = pad + w * cell_px;
+    let o1y = pad + h * cell_px;
+    draw_rect(&mut img, o0, o0, o1x, o0 + 2);
+    draw_rect(&mut img, o0, o1y - 2, o1x, o1y);
+    draw_rect(&mut img, o0, o0, o0 + 2, o1y);
+    draw_rect(&mut img, o1x - 2, o0, o1x, o1y);
 
     // Draw internal edges (thick 3px if different cage, thin dotted 1px if same cage)
-    for r in 0..p.size {
+    for r in 0..p.height {
         for c in 0..p.size {
             let cid = p.cages[r * p.size + c];
             let x0 = pad + c as u32 * cell_px;
@@ -385,21 +213,21 @@ pub fn render_suguru_png(p: &SuguruPuzzle, show_solution: bool, cell_px: u32) ->
                     draw_rect(&mut img, ex.saturating_sub(1), y0, ex + 1, y0 + cell_px);
                 } else {
                     for y in (y0..=(y0 + cell_px)).step_by(2) {
-                        if y < total && ex < total {
+                        if y < total_h && ex < total_w {
                             img.put_pixel(ex, y, black);
                         }
                     }
                 }
             }
             // Bottom edge
-            if r + 1 < p.size {
+            if r + 1 < p.height {
                 let ncid = p.cages[(r + 1) * p.size + c];
                 let ey = y0 + cell_px;
                 if ncid != cid {
                     draw_rect(&mut img, x0, ey.saturating_sub(1), x0 + cell_px, ey + 1);
                 } else {
                     for x in (x0..=(x0 + cell_px)).step_by(2) {
-                        if x < total && ey < total {
+                        if x < total_w && ey < total_h {
                             img.put_pixel(x, ey, black);
                         }
                     }
@@ -414,7 +242,7 @@ pub fn render_suguru_png(p: &SuguruPuzzle, show_solution: bool, cell_px: u32) ->
     let gw = 5 * scale;
     let gh = 7 * scale;
 
-    for r in 0..p.size {
+    for r in 0..p.height {
         for c in 0..p.size {
             let val = values[r * p.size + c];
             if !(1..=9).contains(&val) {
@@ -430,7 +258,7 @@ pub fn render_suguru_png(p: &SuguruPuzzle, show_solution: bool, cell_px: u32) ->
                             for dx in 0..scale {
                                 let px = ox + ci as u32 * scale + dx;
                                 let py = oy + row as u32 * scale + dy;
-                                if px < total && py < total {
+                                if px < total_w && py < total_h {
                                     img.put_pixel(px, py, black);
                                 }
                             }

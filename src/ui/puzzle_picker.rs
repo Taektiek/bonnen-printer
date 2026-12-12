@@ -80,6 +80,11 @@ fn puzzle_card(
 
     // Content: thumbnail, label, blurb — all centered, inside the card
     let inner = rect.shrink(10.0);
+    // Fit the thumbnail into the square box, preserving aspect ratio (tall
+    // puzzles like Suguru would otherwise be squished).
+    let ts = tex.size_vec2();
+    let tscale = (THUMB / ts.x).min(THUMB / ts.y);
+    let thumb_size = egui::vec2(ts.x * tscale, ts.y * tscale);
     ui.allocate_new_ui(
         egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)),
         |ui| {
@@ -87,11 +92,8 @@ fn puzzle_card(
             ui.vertical_centered(|ui| {
                 ui.add_space(2.0);
                 ui.add(
-                    egui::Image::new(egui::load::SizedTexture::new(
-                        tex.id(),
-                        egui::vec2(THUMB, THUMB),
-                    ))
-                    .corner_radius(6.0),
+                    egui::Image::new(egui::load::SizedTexture::new(tex.id(), thumb_size))
+                        .corner_radius(6.0),
                 );
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new(kind.label()).strong().small());
@@ -119,9 +121,15 @@ pub fn puzzle_thumb(
     size: f32,
 ) {
     let tex = ensure_thumb(&ui.ctx().clone(), thumbs, kind);
+    // Preserve aspect ratio inside the square `size` box.
+    let ts = tex.size_vec2();
+    let scale = (size / ts.x).min(size / ts.y);
     ui.add(
-        egui::Image::new(egui::load::SizedTexture::new(tex.id(), egui::vec2(size, size)))
-            .corner_radius(6.0),
+        egui::Image::new(egui::load::SizedTexture::new(
+            tex.id(),
+            egui::vec2(ts.x * scale, ts.y * scale),
+        ))
+        .corner_radius(6.0),
     );
 }
 

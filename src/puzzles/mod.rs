@@ -5,6 +5,7 @@ pub mod nonogram;
 pub mod nurikabe;
 pub mod registry;
 pub mod shikaku;
+pub mod tectonic;
 pub mod wordsearch;
 pub mod rng;
 pub mod sudoku;
@@ -100,45 +101,26 @@ mod tests {
     #[test]
     fn test_suguru_is_valid_unique_and_renders() {
         use super::suguru::{
-            SuguruDifficulty, count_suguru_solutions, generate_suguru, render_suguru_png,
+            SuguruDifficulty, count_suguru_solutions, deductively_solvable, generate_suguru,
+            render_suguru_png, validate_suguru,
         };
 
         let p = generate_suguru(6, SuguruDifficulty::Medium, 77777);
-        let n = p.size;
+        assert_eq!(p.size, 6);
+        assert!(p.height >= 4 * p.size, "tall board: height must be 4x width");
 
-        // Verify 8-neighbor rule on solution
-        for r in 0..n {
-            for c in 0..n {
-                let v = p.solution[r * n + c];
-                assert!((1..=5).contains(&v));
-                for dr in -1isize..=1 {
-                    for dc in -1isize..=1 {
-                        if dr == 0 && dc == 0 {
-                            continue;
-                        }
-                        let nr = r as isize + dr;
-                        let nc = c as isize + dc;
-                        if nr >= 0 && (nr as usize) < n && nc >= 0 && (nc as usize) < n {
-                            assert_ne!(v, p.solution[nr as usize * n + nc as usize]);
-                        }
-                    }
-                }
-            }
-        }
+        // Solution satisfies all Suguru rules and clues match it
+        assert!(validate_suguru(&p));
 
-        // Verify unique solution
-        let mut cage_members = vec![Vec::new(); p.cage_sizes.len()];
-        for (idx, &cid) in p.cages.iter().enumerate() {
-            cage_members[cid].push(idx);
-        }
-        let mut test = p.puzzle.clone();
-        assert_eq!(
-            count_suguru_solutions(n, &p.cages, &p.cage_sizes, &cage_members, &mut test, 2),
-            1
-        );
+        // Unique: deductively solvable (large pipeline guarantee) and the exact
+        // solver agrees there is exactly one solution
+        assert!(deductively_solvable(&p));
+        assert_eq!(count_suguru_solutions(&p, 2), 1);
 
+        // Tall rectangular PNG renders and decodes
         let png = render_suguru_png(&p, false, 26);
-        assert!(image::load_from_memory(&png).is_ok());
+        let img = image::load_from_memory(&png).expect("png must decode");
+        assert!(img.height() > img.width(), "suguru render must be taller than wide");
     }
 
     #[test]
