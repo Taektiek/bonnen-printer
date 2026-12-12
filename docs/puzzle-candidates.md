@@ -393,6 +393,21 @@ good — black/white grid with clue numbers.
   Yajilin (arrow glyphs), Crossword (external wordlist), and anything needing
   grids above ~12×12 (exceeds the ~315-dot printable width at readable cell sizes).
 
+## Implementation status
+
+Live status of the phased plan below (last updated: Phase 2 wrap-up).
+
+| Item | Status | Notes |
+|------|--------|-------|
+| Phase 1 infra (registry, `PuzzleDef`, picker, Puzzels tab, one-click print) | done | `61da82f`..`1ab76de` |
+| Phase 1 puzzles: Sudoku, Suguru, Nonogram, Hitori, Nurikabe, Shikaku, Word search | done | all in menu, 34 tests green |
+| Live search in the puzzle picker | done | `afc41da`, filters on label/blurb/category per keystroke |
+| Phase 2: Bingo | done | `857b311`, text-rendered 5×5 B-I-N-G-O card |
+| Phase 2: Kakuro, Killer Sudoku, Star Battle | deferred | draft modules exist as untracked files (`src/puzzles/kakuro.rs`, `killer_sudoku.rs`, `star_battle.rs`) but are **not wired into the registry**: their uniqueness-via-brute-force-solution-counting generators are too slow in debug builds and/or yield non-unique puzzles. Rework before wiring: build from a known solution with a constraint-propagating solver, add a few givens where allowed (Killer Sudoku), and prove uniqueness in a test before committing. |
+| Phase 3: LITS, Slitherlink, Bridges, Minesweeper | pending | Minesweeper is unique by construction (mines placed first, numbers derived) — best next candidate |
+| Phase 4: Country Road, Fillomino, Tents, Sudoku variants | pending | |
+| Phase 5: Hakyuu, Skyscrapers, Mastermind, uniform options, README | pending | |
+
 ## Suggested implementation order
 
 Build the puzzles in five phases. Each phase deliberately mixes puzzle types, so
