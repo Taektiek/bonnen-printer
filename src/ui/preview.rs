@@ -14,6 +14,7 @@ struct PreviewTile {
 /// Cached tiled GPU textures for the authentic Star SP300 dot-matrix paper strip preview.
 pub struct PreviewState {
     pub zoom: f32,
+    pub show_warnings: bool,
     tiles: Vec<PreviewTile>,
     markers: Vec<PaperEventMarker>,
     truncated: bool,
@@ -23,6 +24,7 @@ impl Default for PreviewState {
     fn default() -> Self {
         Self {
             zoom: 1.0,
+            show_warnings: false,
             tiles: Vec::new(),
             markers: Vec::new(),
             truncated: false,
@@ -95,28 +97,41 @@ impl PreviewState {
         });
 
         if !compiled.warnings.is_empty() {
-            egui::Frame::group(ui.style())
-                .fill(egui::Color32::from_rgb(70, 52, 20))
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Meldingen bij compileren ({}):",
-                            compiled.warnings.len()
-                        ))
-                        .strong()
-                        .color(egui::Color32::from_rgb(255, 215, 110)),
-                    );
-                    for w in compiled.warnings.iter().take(4) {
-                        ui.label(
-                            egui::RichText::new(format!("• {w}"))
-                                .small()
-                                .color(egui::Color32::from_rgb(255, 230, 160)),
-                        );
-                    }
-                    if compiled.warnings.len() > 4 {
-                        ui.weak(format!("... en {} meer", compiled.warnings.len() - 4));
-                    }
-                });
+            ui.horizontal(|ui| {
+                let label = if self.show_warnings {
+                    format!("Meldingen ({}) — verbergen ▴", compiled.warnings.len())
+                } else {
+                    format!("Meldingen ({}) — tonen ▾", compiled.warnings.len())
+                };
+                if ui
+                    .small_button(
+                        egui::RichText::new(label)
+                            .color(egui::Color32::from_rgb(255, 215, 110)),
+                    )
+                    .clicked()
+                {
+                    self.show_warnings = !self.show_warnings;
+                }
+            });
+
+            if self.show_warnings {
+                egui::Frame::group(ui.style())
+                    .fill(egui::Color32::from_rgb(70, 52, 20))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("preview_warnings_scroll")
+                            .max_height(110.0)
+                            .show(ui, |ui| {
+                                for w in &compiled.warnings {
+                                    ui.label(
+                                        egui::RichText::new(format!("• {w}"))
+                                            .small()
+                                            .color(egui::Color32::from_rgb(255, 230, 160)),
+                                    );
+                                }
+                            });
+                    });
+            }
         }
 
         ui.separator();
