@@ -341,6 +341,16 @@ impl Default for Document {
 }
 
 impl Document {
+    /// Create a completely empty document with no blocks.
+    pub fn empty() -> Self {
+        Self {
+            version: DOCUMENT_SCHEMA_VERSION,
+            title: "Nieuw document".into(),
+            blocks: Vec::new(),
+            custom_chars: CustomGlyphBank::with_examples(),
+        }
+    }
+
     pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }

@@ -63,7 +63,7 @@ impl BonnenPrinterApp {
         let ui_prefs = UiPreferences::default();
         apply_accessible_style(&cc.egui_ctx, &ui_prefs);
 
-        let doc = template_kassabon();
+        let doc = Document::default();
         let profile = PrinterProfile::default();
         let compiled = CompiledDocument {
             commands: Vec::new(),
@@ -262,7 +262,7 @@ impl eframe::App for BonnenPrinterApp {
         } else if do_open {
             self.handle_open();
         } else if do_new {
-            self.load_template(Document::default(), "Leeg document");
+            self.load_template(Document::empty(), "Leeg document");
         }
 
         // 1. Poll completed background render (non-blocking)
@@ -311,7 +311,7 @@ impl eframe::App for BonnenPrinterApp {
 
                     ui.menu_button("Bestand ▾", |ui| {
                         if ui.button("Nieuw (Ctrl+N)").clicked() {
-                            self.load_template(Document::default(), "Leeg document");
+                            self.load_template(Document::empty(), "Leeg document");
                             ui.close_menu();
                         }
                         if ui.button("Openen... (Ctrl+O)").clicked() {
