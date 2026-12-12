@@ -2,8 +2,10 @@ use eframe::egui;
 
 use crate::document::model::{
     DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, MarkdownBlock, MathBlock,
-    NonogramBlock, PrinterAction, SudokuBlock, SuguruBlock, TextAlign, TextBlock, WikipediaBlock,
+    NonogramBlock, PrinterAction, PuzzleBlock, SudokuBlock, SuguruBlock, TextAlign, TextBlock,
+    WikipediaBlock,
 };
+use crate::puzzles::registry::{self, PuzzleKind};
 use crate::document::profile::{LineSpacing, PrinterProfile};
 use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_rules};
 use crate::protocol::commands::FontKind;
@@ -47,6 +49,16 @@ fn block_summary(block: &DocumentBlock) -> String {
         DocumentBlock::Image(img) => truncate_chars(&img.name, 26),
         DocumentBlock::Math(mb) => {
             format!("{} — {}", mb.syntax.label_nl(), truncate_chars(mb.formula.trim(), 20))
+        }
+        DocumentBlock::Puzzle(pb) => {
+            let mut s = format!("{} | #{}", pb.kind.label(), pb.seed % 1_000_000);
+            if pb.hide_in_preview {
+                s.push_str(" (verborgen)");
+            }
+            if pb.fixed_seed {
+                s.push_str(" [vast]");
+            }
+            s
         }
         DocumentBlock::Sudoku(sb) => {
             let mut s = format!("{} | #{}", sb.difficulty.label_nl(), sb.seed % 1_000_000);
@@ -154,27 +166,11 @@ pub fn show_block_editor(
             *selected_block = Some(doc.blocks.len() - 1);
             events.changed = true;
         }
-        ui.menu_button("+ Puzzels ▾", |ui| {
-            if ui.button("Sudoku (9×9)").clicked() {
-                doc.blocks.push(DocumentBlock::Sudoku(SudokuBlock::default()));
-                *selected_block = Some(doc.blocks.len() - 1);
-                events.changed = true;
-                ui.close_menu();
-            }
-            if ui.button("Suguru / Tectonic").clicked() {
-                doc.blocks.push(DocumentBlock::Suguru(SuguruBlock::default()));
-                *selected_block = Some(doc.blocks.len() - 1);
-                events.changed = true;
-                ui.close_menu();
-            }
-            if ui.button("Nonogram (Picross)").clicked() {
-                doc.blocks
-                    .push(DocumentBlock::Nonogram(NonogramBlock::default()));
-                *selected_block = Some(doc.blocks.len() - 1);
-                events.changed = true;
-                ui.close_menu();
-            }
-        });
+        if ui.button("+ Puzzel").clicked() {
+            doc.blocks.push(DocumentBlock::Puzzle(PuzzleBlock::default()));
+            *selected_block = Some(doc.blocks.len() - 1);
+            events.changed = true;
+        }
         ui.menu_button("+ Meer ▾", |ui| {
             if ui.button("Wikipedia-artikel").clicked() {
                 doc.blocks
@@ -546,6 +542,11 @@ pub fn show_block_editor(
                                 }
                                 DocumentBlock::Math(mb) => {
                                     if edit_math_block(ui, idx, mb) {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::Puzzle(pb) => {
+                                    if edit_puzzle_block(ui, pb) {
                                         events.changed = true;
                                     }
                                 }
@@ -1095,6 +1096,130 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
             }
         });
     });
+
+    changed
+}
+
+fn edit_puzzle_block(ui: &mut egui::Ui, pb: &mut PuzzleBlock) -> bool {
+    let mut changed = false;
+
+    ui.label("Puzzeltype:");
+    egui::ComboBox::from_id_salt("puzzle_kind_picker")
+        .selected_text(pb.kind.label())
+        .show_ui(ui, |ui| {
+            for kind in PuzzleKind::ALL {
+                if ui
+                    .selectable_value(&mut pb.kind, *kind, kind.label())
+                    .changed()
+                {
+                    pb.size = 0; // reset to the new puzzle's default size
+                    if !pb.fixed_seed {
+                        pb.regenerate();
+                    }
+                    changed = true;
+                }
+            }
+        });
+    ui.weak(registry::def_for(pb.kind).blurb());
+
+    let def = registry::def_for(pb.kind);
+    if def.sizes().len() > 1 {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label("Grootte:");
+            let eff = pb.effective_size();
+            egui::ComboBox::from_id_salt("puzzle_size_picker")
+                .selected_text(format!("{eff}×{eff}"))
+                .show_ui(ui, |ui| {
+                    for s in def.sizes() {
+                        if ui
+                            .selectable_value(&mut pb.size, *s, format!("{s}×{s}"))
+                            .changed()
+                        {
+                            if !pb.fixed_seed {
+                                pb.regenerate();
+                            }
+                            changed = true;
+                        }
+                    }
+                });
+        });
+    }
+
+    if !def.difficulties().is_empty() {
+        ui.add_space(4.0);
+        ui.label("Moeilijkheidsgraad:");
+        ui.horizontal_wrapped(|ui| {
+            for (i, label) in def.difficulties().iter().enumerate() {
+                if ui
+                    .selectable_label(pb.difficulty as usize == i, *label)
+                    .clicked()
+                    && pb.difficulty as usize != i
+                {
+                    pb.difficulty = i as u8;
+                    if !pb.fixed_seed {
+                        pb.regenerate();
+                    }
+                    changed = true;
+                }
+            }
+        });
+    }
+
+    ui.add_space(4.0);
+    if ui
+        .checkbox(&mut pb.show_header_text, "Koptekst en info meedrukken")
+        .on_hover_text("Uit = alleen de puzzel afdrukken zonder extra tekst.")
+        .changed()
+    {
+        changed = true;
+    }
+    if ui
+        .checkbox(&mut pb.hide_in_preview, "Verbergen in voorbeeld (niet spieken)")
+        .on_hover_text("Toont een plaatshouder in het voorbeeld, maar print wel de echte puzzel.")
+        .changed()
+    {
+        changed = true;
+    }
+    if ui
+        .checkbox(&mut pb.include_solution, "Oplossing onderaan meedrukken")
+        .changed()
+    {
+        changed = true;
+    }
+
+    ui.separator();
+
+    if ui
+        .checkbox(
+            &mut pb.fixed_seed,
+            "Vaste seed (niet automatisch vernieuwen na afdrukken)",
+        )
+        .changed()
+    {
+        changed = true;
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Seed:");
+        if ui
+            .add_enabled(
+                pb.fixed_seed,
+                egui::DragValue::new(&mut pb.seed).range(0..=999_999),
+            )
+            .changed()
+        {
+            changed = true;
+        }
+        if ui.button("Nieuwe puzzel genereren").clicked() {
+            pb.regenerate();
+            changed = true;
+        }
+    });
+
+    if !pb.fixed_seed {
+        ui.weak("Na elke afdruk wordt automatisch een nieuwe puzzel gegenereerd.");
+    }
 
     changed
 }

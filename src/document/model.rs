@@ -7,6 +7,7 @@ use crate::protocol::commands::FontKind;
 use crate::protocol::custom_chars::CustomGlyphBank;
 use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions};
 use crate::protocol::math::MathSyntax;
+use crate::puzzles::registry::PuzzleKind;
 use crate::puzzles::sudoku::{SudokuDifficulty, next_random_seed};
 use crate::puzzles::suguru::SuguruDifficulty;
 
@@ -348,6 +349,119 @@ impl NonogramBlock {
     }
 }
 
+/// One unified puzzle block: pick any registered puzzle via `kind`.
+/// Replaces the old per-puzzle block types (Sudoku/Suguru/Nonogram), which are
+/// migrated into this block on load (`Document::normalize_puzzles`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PuzzleBlock {
+    pub kind: PuzzleKind,
+    /// Print header title and meta line above the puzzle (default: false = puzzle only).
+    #[serde(default)]
+    pub show_header_text: bool,
+    /// Grid size; 0 means the puzzle's default size.
+    #[serde(default)]
+    pub size: usize,
+    /// Index into the puzzle's difficulty list.
+    #[serde(default = "default_difficulty")]
+    pub difficulty: u8,
+    #[serde(default)]
+    pub include_solution: bool,
+    /// Hide the puzzle in the on-screen preview so the user can't peek before printing.
+    #[serde(default)]
+    pub hide_in_preview: bool,
+    /// When true, keep the exact same seed after printing instead of auto-regenerating.
+    #[serde(default)]
+    pub fixed_seed: bool,
+    pub seed: u64,
+}
+
+fn default_difficulty() -> u8 {
+    1
+}
+
+impl Default for PuzzleBlock {
+    fn default() -> Self {
+        Self {
+            kind: PuzzleKind::Sudoku,
+            show_header_text: false,
+            size: 0,
+            difficulty: default_difficulty(),
+            include_solution: false,
+            hide_in_preview: false,
+            fixed_seed: false,
+            seed: next_random_seed(10),
+        }
+    }
+}
+
+impl PuzzleBlock {
+    pub fn effective_size(&self) -> usize {
+        let def = crate::puzzles::registry::def_for(self.kind);
+        if self.size == 0 {
+            def.default_size()
+        } else {
+            self.size
+        }
+    }
+
+    pub fn regenerate(&mut self) {
+        self.seed = next_random_seed(self.seed.wrapping_add(1));
+    }
+}
+
+impl From<&SudokuBlock> for PuzzleBlock {
+    fn from(sb: &SudokuBlock) -> Self {
+        let difficulty = SudokuDifficulty::ALL
+            .iter()
+            .position(|d| *d == sb.difficulty)
+            .unwrap_or(1) as u8;
+        Self {
+            kind: PuzzleKind::Sudoku,
+            show_header_text: sb.show_header_text,
+            size: 9,
+            difficulty,
+            include_solution: sb.include_solution,
+            hide_in_preview: sb.hide_in_preview,
+            fixed_seed: sb.fixed_seed,
+            seed: sb.seed,
+        }
+    }
+}
+
+impl From<&SuguruBlock> for PuzzleBlock {
+    fn from(sg: &SuguruBlock) -> Self {
+        let difficulty = SuguruDifficulty::ALL
+            .iter()
+            .position(|d| *d == sg.difficulty)
+            .unwrap_or(1) as u8;
+        Self {
+            kind: PuzzleKind::Suguru,
+            show_header_text: sg.show_header_text,
+            size: sg.size,
+            difficulty,
+            include_solution: sg.include_solution,
+            hide_in_preview: sg.hide_in_preview,
+            fixed_seed: sg.fixed_seed,
+            seed: sg.seed,
+        }
+    }
+}
+
+impl From<&NonogramBlock> for PuzzleBlock {
+    fn from(ng: &NonogramBlock) -> Self {
+        Self {
+            kind: PuzzleKind::Nonogram,
+            show_header_text: ng.show_header_text,
+            size: ng.size,
+            difficulty: 0,
+            include_solution: ng.include_solution,
+            hide_in_preview: ng.hide_in_preview,
+            fixed_seed: ng.fixed_seed,
+            seed: ng.seed,
+        }
+    }
+}
+
 /// Imported or inline Markdown / plain text block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarkdownBlock {
@@ -413,6 +527,10 @@ pub enum DocumentBlock {
     Wikipedia(WikipediaBlock),
     Image(ImageBlock),
     Math(MathBlock),
+    /// Unified puzzle block (all puzzles selectable via `PuzzleBlock::kind`).
+    Puzzle(PuzzleBlock),
+    /// Legacy puzzle blocks (kept only so old .bon.json files still load;
+    /// converted to `Puzzle` by `Document::normalize_puzzles`).
     Sudoku(SudokuBlock),
     Suguru(SuguruBlock),
     Nonogram(NonogramBlock),
@@ -432,6 +550,7 @@ impl DocumentBlock {
             Self::Wikipedia(_) => "Wikipedia-artikel",
             Self::Image(_) => "Afbeelding",
             Self::Math(_) => "Wiskundeformule",
+            Self::Puzzle(_) => "Puzzel",
             Self::Sudoku(_) => "Puzzel: Sudoku",
             Self::Suguru(_) => "Puzzel: Suguru",
             Self::Nonogram(_) => "Puzzel: Nonogram",
@@ -490,6 +609,30 @@ impl Document {
     }
 
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json)
+        let mut doc: Self = serde_json::from_str(json)?;
+        doc.normalize_puzzles();
+        Ok(doc)
+    }
+
+    /// Convert legacy per-puzzle blocks (Sudoku/Suguru/Nonogram) into the
+    /// unified `Puzzle` block, so old .bon.json files keep working.
+    pub fn normalize_puzzles(&mut self) {
+        for block in &mut self.blocks {
+            match block {
+                DocumentBlock::Sudoku(sb) => {
+                    let pb = PuzzleBlock::from(&*sb);
+                    *block = DocumentBlock::Puzzle(pb);
+                }
+                DocumentBlock::Suguru(sg) => {
+                    let pb = PuzzleBlock::from(&*sg);
+                    *block = DocumentBlock::Puzzle(pb);
+                }
+                DocumentBlock::Nonogram(ng) => {
+                    let pb = PuzzleBlock::from(&*ng);
+                    *block = DocumentBlock::Puzzle(pb);
+                }
+                _ => {}
+            }
+        }
     }
 }

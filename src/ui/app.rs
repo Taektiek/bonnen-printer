@@ -208,6 +208,10 @@ impl BonnenPrinterApp {
                 let mut regenerated = 0usize;
                 for block in &mut self.doc.blocks {
                     match block {
+                        DocumentBlock::Puzzle(pb) if !pb.fixed_seed => {
+                            pb.regenerate();
+                            regenerated += 1;
+                        }
                         DocumentBlock::Sudoku(sb) if !sb.fixed_seed => {
                             sb.regenerate();
                             regenerated += 1;

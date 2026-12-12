@@ -5,11 +5,12 @@ use crate::protocol::graphics::{
 };
 use crate::protocol::math::render_math_to_image;
 use crate::puzzles::nonogram::{generate_nonogram_cached, render_nonogram_png};
+use crate::puzzles::registry::{self, PuzzleRender};
 use crate::puzzles::sudoku::{generate_sudoku_cached, render_sudoku_png};
 use crate::puzzles::suguru::{generate_suguru_cached, render_suguru_png};
 
 use super::markdown::compile_markdown;
-use super::model::{Document, DocumentBlock, PrinterAction, TextAlign, TextBlock};
+use super::model::{Document, DocumentBlock, PrinterAction, PuzzleBlock, TextAlign, TextBlock};
 use super::profile::{LineSpacing, PrinterProfile};
 use super::rules::enforce_text_block_rules;
 
@@ -503,6 +504,18 @@ pub fn compile_document_with_mode(
                 }
             }
 
+            DocumentBlock::Puzzle(pb) => {
+                compile_puzzle_block(
+                    &mut commands,
+                    profile,
+                    is_preview,
+                    pb,
+                    &mut active_font,
+                    active_line_spacing,
+                    &mut has_printed_anything,
+                );
+            }
+
             DocumentBlock::Sudoku(sb) => {
                 let max_c = profile.max_columns_for_font(FontKind::Font7x9HalfDot);
 
@@ -992,5 +1005,154 @@ pub fn compile_document_with_mode(
         bytes,
         warnings,
         estimated_length_cm,
+    }
+}
+
+/// Compile a unified `Puzzle` block via the puzzle registry: optional header,
+/// spoiler-free preview placeholder, the puzzle itself (bitmap or text) and an
+/// optional solution section.
+fn compile_puzzle_block(
+    commands: &mut Vec<Sp300Command>,
+    profile: &PrinterProfile,
+    is_preview: bool,
+    pb: &PuzzleBlock,
+    active_font: &mut FontKind,
+    active_line_spacing: LineSpacing,
+    has_printed_anything: &mut bool,
+) {
+    let def = registry::def_for(pb.kind);
+    let max_c = profile.max_columns_for_font(FontKind::Font7x9HalfDot);
+    let sub_cols = profile.max_columns_for_font(FontKind::Font5x9TwoPulse);
+    let header = def.label().to_uppercase();
+
+    if pb.show_header_text {
+        if *active_font != FontKind::Font7x9HalfDot {
+            commands.push(Sp300Command::SelectFont(FontKind::Font7x9HalfDot));
+            *active_font = FontKind::Font7x9HalfDot;
+        }
+        let dw_cols = (max_c / 2).max(1);
+        let aligned_header = align_line(&header, dw_cols, TextAlign::Center);
+        commands.push(Sp300Command::SetDoubleWidth(true));
+        commands.push(Sp300Command::SetEmphasized(true));
+        let enc_h = encode_text(
+            profile.codepage,
+            profile.international_charset,
+            &aligned_header,
+        );
+        commands.push(Sp300Command::RawBytes(enc_h.bytes));
+        commands.push(Sp300Command::LineFeed);
+        commands.push(Sp300Command::SetEmphasized(false));
+        commands.push(Sp300Command::SetDoubleWidth(false));
+    }
+
+    let size = pb.effective_size();
+    let puzzle_doc = registry::generate(pb.kind, size, pb.difficulty, pb.seed);
+    let meta = registry::meta(pb.kind, &puzzle_doc);
+
+    if is_preview && pb.hide_in_preview {
+        // Spoiler-free placeholder in WYSIWYG preview
+        let box_line = "-".repeat(max_c.min(28));
+        for line in [
+            box_line.as_str(),
+            &format!("[ {} VERBORGEN ]", header),
+            "(wordt wel echt geprint)",
+            meta.subtitle.as_str(),
+            box_line.as_str(),
+        ] {
+            let aligned = align_line(line, max_c, TextAlign::Center);
+            let enc = encode_text(profile.codepage, profile.international_charset, &aligned);
+            commands.push(Sp300Command::RawBytes(enc.bytes));
+            commands.push(Sp300Command::LineFeed);
+        }
+        *has_printed_anything = true;
+        return;
+    }
+
+    if pb.show_header_text {
+        if *active_font != FontKind::Font5x9TwoPulse {
+            commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+            *active_font = FontKind::Font5x9TwoPulse;
+        }
+        let enc_sub = encode_text(
+            profile.codepage,
+            profile.international_charset,
+            &align_line(&meta.subtitle, sub_cols, TextAlign::Center),
+        );
+        commands.push(Sp300Command::RawBytes(enc_sub.bytes));
+        commands.push(Sp300Command::LineFeed);
+    }
+
+    let mut emit_puzzle_render = |commands: &mut Vec<Sp300Command>,
+                              render: PuzzleRender,
+                              active_font: &mut FontKind| {
+        match render {
+            PuzzleRender::Bitmap {
+                png,
+                width_dots,
+                ..
+            } => {
+                if let Ok(dyn_img) = image::load_from_memory(&png) {
+                    let w = dyn_img.width().min(width_dots);
+                    let opts = ImageProcessOptions {
+                        density: GraphicsDensity::Single,
+                        dither: DitherAlgorithm::Threshold,
+                        width_dots: w,
+                        brightness: 0,
+                        contrast: 0,
+                        threshold: 128,
+                        invert: false,
+                        align: TextAlign::Center,
+                        unidirectional: true,
+                    };
+                    emit_raster_image(
+                        commands,
+                        &dyn_img,
+                        &opts,
+                        profile,
+                        active_line_spacing,
+                        has_printed_anything,
+                    );
+                }
+            }
+            PuzzleRender::Text { lines } => {
+                if *active_font != FontKind::Font5x9TwoPulse {
+                    commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                    *active_font = FontKind::Font5x9TwoPulse;
+                }
+                for line in lines {
+                    let enc = encode_text(
+                        profile.codepage,
+                        profile.international_charset,
+                        &align_line(&line, sub_cols, TextAlign::Center),
+                    );
+                    commands.push(Sp300Command::RawBytes(enc.bytes));
+                    commands.push(Sp300Command::LineFeed);
+                }
+                *has_printed_anything = true;
+            }
+        }
+    };
+
+    let render = registry::render(pb.kind, &puzzle_doc, false);
+    let solution = match &render {
+        PuzzleRender::Bitmap { solution, .. } => solution.clone(),
+        PuzzleRender::Text { .. } => None,
+    };
+    emit_puzzle_render(commands, render, active_font);
+
+    if pb.include_solution {
+        commands.push(Sp300Command::FeedLines(2));
+        if pb.show_header_text {
+            if *active_font != FontKind::Font5x9TwoPulse {
+                commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                *active_font = FontKind::Font5x9TwoPulse;
+            }
+            let sep = "-".repeat(sub_cols);
+            let enc_sep = encode_text(profile.codepage, profile.international_charset, &sep);
+            commands.push(Sp300Command::RawBytes(enc_sep.bytes));
+            commands.push(Sp300Command::LineFeed);
+        }
+        let sol_render = registry::render(pb.kind, &puzzle_doc, true);
+        emit_puzzle_render(commands, sol_render, active_font);
     }
 }

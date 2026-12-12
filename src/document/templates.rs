@@ -4,11 +4,13 @@ use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
 use super::model::{
     DividerBlock, DividerStyle, Document, DocumentBlock, ImageBlock, KeyValueBlock, MarkdownBlock,
-    NonogramBlock, PrinterAction, SudokuBlock, SuguruBlock, TextAlign, TextBlock, TextStyle,
+    NonogramBlock, PrinterAction, PuzzleBlock, SudokuBlock, SuguruBlock, TextAlign, TextBlock,
+    TextStyle,
 };
 use crate::protocol::commands::FontKind;
 use crate::protocol::custom_chars::CustomGlyphBank;
 use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions};
+use crate::puzzles::registry::PuzzleKind;
 use crate::puzzles::sudoku::SudokuDifficulty;
 use crate::puzzles::suguru::SuguruDifficulty;
 
@@ -322,7 +324,8 @@ pub fn template_sudoku() -> Document {
                 style: DividerStyle::Dashed,
                 emphasized: false,
             }),
-            DocumentBlock::Sudoku(SudokuBlock {
+            DocumentBlock::Puzzle(PuzzleBlock {
+                kind: PuzzleKind::Sudoku,
                 show_header_text: false,
                 ..Default::default()
             }),
