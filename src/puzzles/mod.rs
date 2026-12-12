@@ -281,6 +281,45 @@ mod tests {
     }
 
     #[test]
+    fn test_puzzle_print_rules_are_compiled() {
+        use crate::document::compiler::compile_document;
+        use crate::document::model::{Document, DocumentBlock, PuzzleBlock};
+        use crate::document::profile::PrinterProfile;
+        use crate::puzzles::registry::PuzzleKind;
+
+        let document = Document {
+            title: "Hitori met regels".into(),
+            blocks: vec![DocumentBlock::Puzzle(PuzzleBlock {
+                kind: PuzzleKind::Hitori,
+                size: 8,
+                seed: 24_601,
+                print_rules: true,
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        let profile = PrinterProfile::default();
+        let compiled = compile_document(&document, &profile);
+        assert!(compiled.warnings.is_empty());
+        let text = String::from_utf8_lossy(&compiled.bytes);
+        assert!(text.contains("Regels:"), "rules header must be printed");
+
+        // Without the flag, no rules text
+        let document2 = Document {
+            blocks: vec![DocumentBlock::Puzzle(PuzzleBlock {
+                kind: PuzzleKind::Hitori,
+                size: 8,
+                seed: 24_601,
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        let compiled2 = compile_document(&document2, &profile);
+        let text2 = String::from_utf8_lossy(&compiled2.bytes);
+        assert!(!text2.contains("Regels:"));
+    }
+
+    #[test]
     fn test_nonogram_generates_and_renders() {
         use super::nonogram::{generate_nonogram, render_nonogram_png};
 

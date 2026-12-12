@@ -17,6 +17,7 @@ pub struct PuzzleTabState {
     pub size: usize,
     pub difficulty: u8,
     pub include_solution: bool,
+    pub print_rules: bool,
     pub fixed_seed: bool,
     pub seed: u64,
 }
@@ -28,6 +29,7 @@ impl Default for PuzzleTabState {
             size: 0,
             difficulty: 1,
             include_solution: false,
+            print_rules: true,
             fixed_seed: false,
             seed: next_random_seed(99),
         }
@@ -86,6 +88,7 @@ pub fn show_puzzle_tab(
                 }
                 ui.separator();
                 ui.checkbox(&mut state.include_solution, "Oplossing meedrukken");
+                ui.checkbox(&mut state.print_rules, "Regels meedrukken");
                 ui.checkbox(&mut state.fixed_seed, "Vaste seed");
             });
 
@@ -106,6 +109,7 @@ pub fn show_puzzle_tab(
                     size: state.size,
                     difficulty: state.difficulty,
                     include_solution: state.include_solution,
+                    print_rules: state.print_rules,
                     hide_in_preview: false,
                     fixed_seed: state.fixed_seed,
                     seed: state.seed,

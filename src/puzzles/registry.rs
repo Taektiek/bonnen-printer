@@ -121,6 +121,8 @@ pub trait PuzzleDef: Send + Sync {
     fn generate(&self, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc;
     fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta;
     fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender;
+    /// Dutch rule lines, optionally printed together with the puzzle.
+    fn rules(&self) -> &'static [&'static str];
     /// Small thumbnail PNG for the visual picker (fixed seed, cached).
     fn preview_png(&self) -> Vec<u8>;
 }
@@ -181,6 +183,12 @@ impl PuzzleDef for SudokuDef {
         } else {
             unreachable!()
         }
+    }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Vul elke rij, kolom en 3x3-vak met de cijfers 1 t/m 9.",
+            "Elk cijfer komt precies één keer voor in elke rij, kolom en vak.",
+        ]
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = sudoku::generate_sudoku_cached(SudokuDifficulty::Medium, 424_242);
@@ -246,6 +254,13 @@ impl PuzzleDef for SuguruDef {
             unreachable!()
         }
     }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Verdeel het rooster in groepen van 1 t/m 5 cellen.",
+            "In elke groep staat elk cijfer 1 t/m groepsgrootte precies één keer.",
+            "Gelijke cijfers mogen elkaar niet raken, ook niet schuin.",
+        ]
+    }
     fn preview_png(&self) -> Vec<u8> {
         let p = suguru::generate_suguru_cached(6, SuguruDifficulty::Medium, 424_242);
         suguru::render_suguru_png(&p, false, 13)
@@ -309,6 +324,13 @@ impl PuzzleDef for NonogramDef {
             unreachable!()
         }
     }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Vul cellen in (zwart) volgens de cijfers bij rijen en kolommen.",
+            "Een cijfer geeft het aantal aaneengesloten gevulde cellen.",
+            "Meerdere cijfers = meerdere blokken, gescheiden door leeg.",
+        ]
+    }
     fn preview_png(&self) -> Vec<u8> {
         let p = nonogram::generate_nonogram_cached(8, 424_242);
         nonogram::render_nonogram_png(&p, false, 12)
@@ -365,6 +387,13 @@ impl PuzzleDef for HitoriDef {
         } else {
             unreachable!()
         }
+    }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Maak cellen zwart zodat geen cijfer vaker voorkomt in een rij of kolom.",
+            "Zwarte cellen mogen niet (ook niet schuin) naast elkaar liggen.",
+            "Alle witte cellen moeten met elkaar verbonden zijn.",
+        ]
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = hitori::generate_hitori_cached(8, 424_242);
@@ -423,6 +452,13 @@ impl PuzzleDef for NurikabeDef {
             unreachable!()
         }
     }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Elk wit eiland bevat precies één cijfer: de grootte van het eiland.",
+            "De zwarte zee moet overal met elkaar verbonden zijn.",
+            "Er mag geen 2x2 vlak volledig zwart zijn.",
+        ]
+    }
     fn preview_png(&self) -> Vec<u8> {
         let p = nurikabe::generate_nurikabe_cached(8, 424_242);
         nurikabe::render_nurikabe_png(&p, true, 13)
@@ -480,6 +516,12 @@ impl PuzzleDef for ShikakuDef {
             unreachable!()
         }
     }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Verdeel het rooster in rechthoeken.",
+            "Elke rechthoek bevat precies één cijfer: zijn oppervlakte in cellen.",
+        ]
+    }
     fn preview_png(&self) -> Vec<u8> {
         let p = shikaku::generate_shikaku_cached(8, 424_242);
         shikaku::render_shikaku_png(&p, true, 13)
@@ -526,6 +568,12 @@ impl PuzzleDef for WordSearchDef {
         } else {
             unreachable!()
         }
+    }
+    fn rules(&self) -> &'static [&'static str] {
+        &[
+            "Zoek alle woorden uit de lijst in het letterrooster.",
+            "Woorden lopen horizontaal, verticaal of diagonaal, in beide richtingen.",
+        ]
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = wordsearch::generate_wordsearch_cached(10, 424_242);

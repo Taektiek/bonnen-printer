@@ -1082,59 +1082,36 @@ fn compile_puzzle_block(
         commands.push(Sp300Command::LineFeed);
     }
 
-    let mut emit_puzzle_render = |commands: &mut Vec<Sp300Command>,
-                              render: PuzzleRender,
-                              active_font: &mut FontKind| {
-        match render {
-            PuzzleRender::Bitmap {
-                png,
-                width_dots,
-                ..
-            } => {
-                if let Ok(dyn_img) = image::load_from_memory(&png) {
-                    let w = dyn_img.width().min(width_dots);
-                    let opts = ImageProcessOptions {
-                        density: GraphicsDensity::Single,
-                        dither: DitherAlgorithm::Threshold,
-                        width_dots: w,
-                        brightness: 0,
-                        contrast: 0,
-                        threshold: 128,
-                        invert: false,
-                        align: TextAlign::Center,
-                        unidirectional: true,
-                    };
-                    emit_raster_image(
-                        commands,
-                        &dyn_img,
-                        &opts,
-                        profile,
-                        active_line_spacing,
-                        has_printed_anything,
-                    );
-                }
-            }
-            PuzzleRender::Text { lines } => {
-                if *active_font != FontKind::Font5x9TwoPulse {
-                    commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
-                    *active_font = FontKind::Font5x9TwoPulse;
-                }
-                for line in lines {
-                    let enc = encode_text(
-                        profile.codepage,
-                        profile.international_charset,
-                        &align_line(&line, sub_cols, TextAlign::Center),
-                    );
-                    commands.push(Sp300Command::RawBytes(enc.bytes));
-                    commands.push(Sp300Command::LineFeed);
-                }
-                *has_printed_anything = true;
-            }
-        }
-    };
-
     let render = registry::render(pb.kind, &puzzle_doc, false);
-    emit_puzzle_render(commands, render, active_font);
+    emit_puzzle_render(
+        commands,
+        render,
+        active_font,
+        profile,
+        active_line_spacing,
+        sub_cols,
+        has_printed_anything,
+    );
+
+    if pb.print_rules {
+        commands.push(Sp300Command::FeedLines(1));
+        if *active_font != FontKind::Font5x9TwoPulse {
+            commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+            *active_font = FontKind::Font5x9TwoPulse;
+        }
+        let mut rule_lines = vec!["Regels:".to_string()];
+        rule_lines.extend(def.rules().iter().map(|r| format!("- {r}")));
+        for line in rule_lines {
+            let enc = encode_text(
+                profile.codepage,
+                profile.international_charset,
+                &align_line(&line, sub_cols, TextAlign::Left),
+            );
+            commands.push(Sp300Command::RawBytes(enc.bytes));
+            commands.push(Sp300Command::LineFeed);
+        }
+        *has_printed_anything = true;
+    }
 
     if pb.include_solution {
         commands.push(Sp300Command::FeedLines(2));
@@ -1149,6 +1126,73 @@ fn compile_puzzle_block(
             commands.push(Sp300Command::LineFeed);
         }
         let sol_render = registry::render(pb.kind, &puzzle_doc, true);
-        emit_puzzle_render(commands, sol_render, active_font);
+        emit_puzzle_render(
+            commands,
+            sol_render,
+            active_font,
+            profile,
+            active_line_spacing,
+            sub_cols,
+            has_printed_anything,
+        );
+    }
+}
+
+/// Emit one puzzle render (bitmap via ESC K/L, or plain text lines).
+#[allow(clippy::too_many_arguments)]
+fn emit_puzzle_render(
+    commands: &mut Vec<Sp300Command>,
+    render: PuzzleRender,
+    active_font: &mut FontKind,
+    profile: &PrinterProfile,
+    active_line_spacing: LineSpacing,
+    sub_cols: usize,
+    has_printed_anything: &mut bool,
+) {
+    match render {
+        PuzzleRender::Bitmap {
+            png,
+            width_dots,
+            ..
+        } => {
+            if let Ok(dyn_img) = image::load_from_memory(&png) {
+                let w = dyn_img.width().min(width_dots);
+                let opts = ImageProcessOptions {
+                    density: GraphicsDensity::Single,
+                    dither: DitherAlgorithm::Threshold,
+                    width_dots: w,
+                    brightness: 0,
+                    contrast: 0,
+                    threshold: 128,
+                    invert: false,
+                    align: TextAlign::Center,
+                    unidirectional: true,
+                };
+                emit_raster_image(
+                    commands,
+                    &dyn_img,
+                    &opts,
+                    profile,
+                    active_line_spacing,
+                    has_printed_anything,
+                );
+            }
+        }
+        PuzzleRender::Text { lines } => {
+            if *active_font != FontKind::Font5x9TwoPulse {
+                commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                *active_font = FontKind::Font5x9TwoPulse;
+            }
+            for line in lines {
+                let enc = encode_text(
+                    profile.codepage,
+                    profile.international_charset,
+                    &align_line(&line, sub_cols, TextAlign::Center),
+                );
+                commands.push(Sp300Command::RawBytes(enc.bytes));
+                commands.push(Sp300Command::LineFeed);
+            }
+            *has_printed_anything = true;
+        }
     }
 }

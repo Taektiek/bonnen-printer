@@ -1191,6 +1191,13 @@ fn edit_puzzle_block(
     {
         changed = true;
     }
+    if ui
+        .checkbox(&mut pb.print_rules, "Regels meedrukken met de puzzel")
+        .on_hover_text("Drukt de spelregels van deze puzzel af onder het rooster.")
+        .changed()
+    {
+        changed = true;
+    }
 
     ui.separator();
 
