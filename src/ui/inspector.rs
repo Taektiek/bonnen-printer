@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use crate::protocol::decoder::{decode_stream, format_hex_dump};
+use crate::protocol::decoder::{DecodedOp, decode_stream, format_hex_dump};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InspectorTab {
@@ -9,13 +9,28 @@ pub enum InspectorTab {
     HexDump,
 }
 
-/// Live Star SP300 command disassembler and hex dump inspector panel.
+#[derive(Default)]
+pub struct InspectorCache {
+    revision: u64,
+    ops: Vec<DecodedOp>,
+    hex_dump: String,
+}
+
+/// Live Star SP300 command disassembler and hex dump inspector panel (cached per revision).
 pub fn show_inspector_panel(
     ui: &mut egui::Ui,
     bytes: &[u8],
+    revision: u64,
     tab: &mut InspectorTab,
+    cache: &mut InspectorCache,
 ) -> bool {
     let mut request_export_raw = false;
+
+    if cache.revision != revision {
+        cache.ops = decode_stream(bytes);
+        cache.hex_dump = format_hex_dump(bytes);
+        cache.revision = revision;
+    }
 
     ui.horizontal(|ui| {
         ui.heading("Inspector");
@@ -40,7 +55,6 @@ pub fn show_inspector_panel(
 
     match tab {
         InspectorTab::Commands => {
-            let ops = decode_stream(bytes);
             egui::ScrollArea::vertical()
                 .id_salt("inspector_cmds_scroll")
                 .auto_shrink([false, false])
@@ -55,7 +69,7 @@ pub fn show_inspector_panel(
                             ui.strong("Omschrijving");
                             ui.end_row();
 
-                            for op in &ops {
+                            for op in &cache.ops {
                                 ui.monospace(format!("{:04X}", op.offset));
                                 ui.monospace(&op.mnemonic);
                                 ui.label(&op.description_nl);
@@ -65,16 +79,15 @@ pub fn show_inspector_panel(
                 });
         }
         InspectorTab::HexDump => {
-            let mut dump = format_hex_dump(bytes);
+            let mut dump_ref = cache.hex_dump.as_str();
             egui::ScrollArea::both()
                 .id_salt("inspector_hex_scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.add(
-                        egui::TextEdit::multiline(&mut dump)
+                        egui::TextEdit::multiline(&mut dump_ref)
                             .font(egui::TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .interactive(false),
+                            .desired_width(f32::INFINITY),
                     );
                 });
         }

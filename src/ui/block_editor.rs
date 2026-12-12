@@ -614,7 +614,7 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
         }
     });
 
-    // Monospace formula input — re-renders on focus lost (smooth typing) or Shift+Enter
+    // Monospace formula input — background worker renders asynchronously so typing stays instant
     let resp = ui.add(
         egui::TextEdit::multiline(&mut mb.formula)
             .font(egui::TextStyle::Monospace)
@@ -625,7 +625,7 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
                 MathSyntax::Typst => "Bijv. (-b plus.minus sqrt(b^2 - 4 a c)) / (2 a)",
             }),
     );
-    if resp.lost_focus() {
+    if resp.changed() || resp.lost_focus() {
         changed = true;
     }
 

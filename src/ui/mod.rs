@@ -7,3 +7,4 @@ pub mod preview;
 pub mod printer_panel;
 pub mod settings_window;
 pub mod symbol_picker;
+pub mod worker;
