@@ -1109,7 +1109,16 @@ fn edit_puzzle_block(
     let mut changed = false;
 
     ui.label(egui::RichText::new("Kies een puzzel:").strong());
-    if crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 2) {
+    // Compact scrollable picker so the puzzle settings stay within reach
+    let picker_changed = egui::ScrollArea::vertical()
+        .id_salt("puzzle_picker_scroll")
+        .max_height(320.0)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 2)
+        })
+        .inner;
+    if picker_changed {
         pb.size = 0; // reset to the new puzzle's default size
         if !pb.fixed_seed {
             pb.regenerate();
