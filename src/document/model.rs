@@ -373,6 +373,8 @@ pub struct WikipediaBlock {
     pub query: String,
     pub summary_only: bool,
     pub max_paragraphs: usize,
+    #[serde(default)]
+    pub unlimited_paragraphs: bool,
     pub font: FontKind,
     pub include_source_footer: bool,
     pub fetched_title: String,
@@ -389,6 +391,7 @@ impl Default for WikipediaBlock {
             query: "Matrixprinter".into(),
             summary_only: true,
             max_paragraphs: 4,
+            unlimited_paragraphs: false,
             font: FontKind::Font5x9TwoPulse,
             include_source_footer: true,
             fetched_title: String::new(),

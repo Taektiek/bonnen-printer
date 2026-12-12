@@ -1397,8 +1397,13 @@ fn edit_wikipedia_block(ui: &mut egui::Ui, idx: usize, wb: &mut WikipediaBlock) 
                 wb.lang = code.into();
             }
         }
+        let limit = if wb.unlimited_paragraphs {
+            usize::MAX
+        } else {
+            wb.max_paragraphs
+        };
         if ui.button("Ophalen").clicked() {
-            match fetch_wikipedia_article(&wb.query, &wb.lang, wb.summary_only, wb.max_paragraphs) {
+            match fetch_wikipedia_article(&wb.query, &wb.lang, wb.summary_only, limit) {
                 Ok(art) => {
                     wb.lang = art.lang;
                     wb.fetched_title = art.title;
@@ -1419,7 +1424,7 @@ fn edit_wikipedia_block(ui: &mut egui::Ui, idx: usize, wb: &mut WikipediaBlock) 
         {
             match fetch_random_wikipedia_title(&wb.lang).and_then(|title| {
                 wb.query = title;
-                fetch_wikipedia_article(&wb.query, &wb.lang, wb.summary_only, wb.max_paragraphs)
+                fetch_wikipedia_article(&wb.query, &wb.lang, wb.summary_only, limit)
             }) {
                 Ok(art) => {
                     wb.lang = art.lang;
@@ -1451,9 +1456,13 @@ fn edit_wikipedia_block(ui: &mut egui::Ui, idx: usize, wb: &mut WikipediaBlock) 
     });
 
     if !wb.summary_only {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Max. alinea's:");
-            ui.add(egui::Slider::new(&mut wb.max_paragraphs, 1..=20));
+            ui.checkbox(&mut wb.unlimited_paragraphs, "∞ (Alles)")
+                .on_hover_text("Haal alle alinea's van het volledige artikel op");
+            if !wb.unlimited_paragraphs {
+                ui.add(egui::Slider::new(&mut wb.max_paragraphs, 1..=20));
+            }
         });
     }
 
