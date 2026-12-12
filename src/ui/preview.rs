@@ -43,16 +43,15 @@ impl PreviewState {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, compiled: &CompiledDocument, is_updating: bool) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.heading("Voorbeeld (Dot-Matrix)");
             if is_updating {
                 ui.spinner();
                 ui.weak("Bijwerken...");
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add(egui::Slider::new(&mut self.zoom, 0.5..=2.5).text("Zoom"));
-                ui.label(egui::RichText::new(format!("{} bytes", compiled.bytes.len())).weak());
-            });
+            ui.separator();
+            ui.add(egui::Slider::new(&mut self.zoom, 0.5..=2.5).text("Zoom"));
+            ui.label(egui::RichText::new(format!("{} bytes", compiled.bytes.len())).weak());
         });
 
         if !compiled.warnings.is_empty() {

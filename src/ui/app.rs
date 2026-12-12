@@ -16,7 +16,6 @@ use super::inspector::{InspectorCache, InspectorTab, show_inspector_panel};
 use super::preview::PreviewState;
 use super::printer_panel::{PrinterPanelState, show_printer_panel};
 use super::settings_window::show_settings_window;
-use super::simple_workspace::show_simple_workspace;
 use super::symbol_picker::show_symbol_picker_window;
 use super::theme::{UiPreferences, apply_accessible_style};
 use super::worker::PreviewWorker;
@@ -25,28 +24,24 @@ use super::worker::PreviewWorker;
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(140);
 
 /// Extensible top-level workspaces.
-/// Add future workspaces (e.g. Labels, Sjablonenbibliotheek, Serie-afdrukken) as new variants here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WorkspaceId {
-    Simple,
     #[default]
-    Advanced,
+    Editor,
 }
 
 impl WorkspaceId {
-    pub const ALL: [WorkspaceId; 2] = [Self::Simple, Self::Advanced];
+    pub const ALL: [WorkspaceId; 1] = [Self::Editor];
 
     pub fn label_nl(self) -> &'static str {
         match self {
-            Self::Simple => "Eenvoudig",
-            Self::Advanced => "Geavanceerd",
+            Self::Editor => "Editor",
         }
     }
 
     pub fn tooltip_nl(self) -> &'static str {
         match self {
-            Self::Simple => "Rustige, overzichtelijke weergave voor snel typen en afdrukken",
-            Self::Advanced => "Volledige blokken-editor met alle Star SP300-stijlen en opties",
+            Self::Editor => "Document- en bonnen-editor met alle Star SP300-stijlen en opties",
         }
     }
 }
@@ -103,7 +98,7 @@ impl BonnenPrinterApp {
         worker.submit(1, doc.clone(), profile.clone());
 
         Self {
-            workspace: WorkspaceId::Advanced,
+            workspace: WorkspaceId::Editor,
             ui_prefs,
             style_dirty: false,
             doc,
@@ -324,11 +319,11 @@ impl eframe::App for BonnenPrinterApp {
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(egui::RichText::new("Bonnen-printer").heading().strong());
                     ui.separator();
 
-                    // Prominent workspace switcher (extensible for future workspaces)
+                    // Prominent workspace switcher
                     for ws in WorkspaceId::ALL {
                         let active = self.workspace == ws;
                         let resp = ui.selectable_label(
@@ -432,23 +427,24 @@ impl eframe::App for BonnenPrinterApp {
                         self.settings_open = true;
                     }
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button(egui::RichText::new("Afdrukken").strong())
-                            .on_hover_text("Document verzenden naar printer (Ctrl+P)")
-                            .clicked()
-                        {
-                            self.handle_print();
-                        }
-                        let panel_label = if self.ui_prefs.show_tools_panel {
-                            "Zijpaneel verbergen"
-                        } else {
-                            "Zijpaneel tonen"
-                        };
-                        if ui.button(panel_label).clicked() {
-                            self.ui_prefs.show_tools_panel = !self.ui_prefs.show_tools_panel;
-                        }
-                    });
+                    ui.separator();
+
+                    let panel_label = if self.ui_prefs.show_tools_panel {
+                        "Zijpaneel verbergen"
+                    } else {
+                        "Zijpaneel tonen"
+                    };
+                    if ui.button(panel_label).clicked() {
+                        self.ui_prefs.show_tools_panel = !self.ui_prefs.show_tools_panel;
+                    }
+
+                    if ui
+                        .button(egui::RichText::new("Afdrukken").strong())
+                        .on_hover_text("Document verzenden naar printer (Ctrl+P)")
+                        .clicked()
+                    {
+                        self.handle_print();
+                    }
                 });
             });
 
@@ -459,16 +455,15 @@ impl eframe::App for BonnenPrinterApp {
                     .inner_margin(egui::Margin::symmetric(12, 5)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(&self.status_message);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.weak(format!(
-                            "Werkruimte: {} | {} blokken | {} bytes",
-                            self.workspace.label_nl(),
-                            self.doc.blocks.len(),
-                            self.compiled.bytes.len()
-                        ));
-                    });
+                    ui.separator();
+                    ui.weak(format!(
+                        "Werkruimte: {} | {} blokken | {} bytes",
+                        self.workspace.label_nl(),
+                        self.doc.blocks.len(),
+                        self.compiled.bytes.len()
+                    ));
                 });
             });
 
@@ -481,22 +476,7 @@ impl eframe::App for BonnenPrinterApp {
                     .inner_margin(egui::Margin::same(12)),
             )
             .show(ctx, |ui| match self.workspace {
-                WorkspaceId::Simple => {
-                    let ev = show_simple_workspace(ui, &mut self.doc, &self.profile);
-                    if ev.changed {
-                        self.schedule_recompile();
-                    }
-                    if ev.request_add_image {
-                        self.handle_add_image();
-                    }
-                    if ev.request_print {
-                        self.handle_print();
-                    }
-                    if ev.switch_to_advanced {
-                        self.workspace = WorkspaceId::Advanced;
-                    }
-                }
-                WorkspaceId::Advanced => {
+                WorkspaceId::Editor => {
                     let events = show_block_editor(
                         ui,
                         &mut self.doc,

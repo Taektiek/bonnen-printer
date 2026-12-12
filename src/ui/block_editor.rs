@@ -205,18 +205,11 @@ pub fn show_block_editor(
 
                 ui.push_id(("outline_row", idx), |ui| {
                     frame.show(ui, |ui| {
+                        // Row 1: Block number & type on left, action buttons on right (zero overlap)
                         ui.horizontal(|ui| {
                             let title = format!("#{} {}", idx + 1, doc.blocks[idx].title_nl());
-                            let summary = block_summary(&doc.blocks[idx]);
-                            let row_resp = ui.selectable_label(
-                                is_selected,
-                                egui::RichText::new(title).strong(),
-                            );
-                            if row_resp.clicked() {
-                                *selected_block = Some(idx);
-                            }
                             if ui
-                                .add(egui::Label::new(egui::RichText::new(summary).weak()).sense(egui::Sense::click()))
+                                .selectable_label(is_selected, egui::RichText::new(title).strong())
                                 .clicked()
                             {
                                 *selected_block = Some(idx);
@@ -256,6 +249,19 @@ pub fn show_block_editor(
                                 },
                             );
                         });
+
+                        // Row 2: Truncated summary line on its own row so it never collides with buttons
+                        let summary = block_summary(&doc.blocks[idx]);
+                        if ui
+                            .add(
+                                egui::Label::new(egui::RichText::new(summary).small().weak())
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                            )
+                            .clicked()
+                        {
+                            *selected_block = Some(idx);
+                        }
                     });
                 });
             }

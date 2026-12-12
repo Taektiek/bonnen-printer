@@ -6,7 +6,6 @@ pub mod inspector;
 pub mod preview;
 pub mod printer_panel;
 pub mod settings_window;
-pub mod simple_workspace;
 pub mod symbol_picker;
 pub mod theme;
 pub mod worker;
