@@ -552,6 +552,7 @@ impl eframe::App for BonnenPrinterApp {
         egui::SidePanel::left("block_editor_panel")
             .default_width(430.0)
             .min_width(340.0)
+            .max_width(560.0)
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
                     .inner_margin(egui::Margin::same(12)),
