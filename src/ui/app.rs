@@ -301,6 +301,23 @@ impl BonnenPrinterApp {
             }
         }
     }
+
+    /// Compile the document exactly as for printing, but render it through the
+    /// simulator and save the paper strip as a PNG instead of printing.
+    fn handle_export_png(&mut self) {
+        let print_compiled = compile_document(&self.doc, &self.profile);
+        if let Some(res) = crate::ui::png_export::export_png(
+            &print_compiled,
+            &self.profile,
+            "Exporteer als PNG",
+            "bon.png",
+        ) {
+            match res {
+                Ok(msg) => self.status_message = msg,
+                Err(e) => self.status_message = e,
+            }
+        }
+    }
 }
 
 impl eframe::App for BonnenPrinterApp {
@@ -427,6 +444,10 @@ impl eframe::App for BonnenPrinterApp {
                             self.handle_export_raw();
                             ui.close_menu();
                         }
+                        if ui.button("Exporteer als PNG...").clicked() {
+                            self.handle_export_png();
+                            ui.close_menu();
+                        }
                     });
 
                     ui.menu_button("Sjablonen ▾", |ui| {
@@ -524,6 +545,13 @@ impl eframe::App for BonnenPrinterApp {
                         .clicked()
                     {
                         self.handle_print();
+                    }
+                    if ui
+                        .button("PNG")
+                        .on_hover_text("Document als PNG-afbeelding exporteren (i.p.v. afdrukken)")
+                        .clicked()
+                    {
+                        self.handle_export_png();
                     }
                 });
             });

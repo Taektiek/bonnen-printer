@@ -73,16 +73,10 @@ pub fn show_puzzle_tab(
             .show(ui, |ui| {
                 ui.add_space(4.0);
 
-                // The one-click action, prominent at the top
-                let btn = ui.add_sized(
-                    [ui.available_width().max(200.0), 44.0],
-                    egui::Button::new(egui::RichText::new("Genereer & afdruk nu").strong()),
-                );
-                if btn.clicked() {
-                    if !state.fixed_seed {
-                        state.seed = next_random_seed(state.seed.wrapping_add(1));
-                    }
-                    let block = PuzzleBlock {
+                // The one-click actions, prominent at the top: print, or export as PNG
+                let build_doc = |state: &PuzzleTabState| Document {
+                    title: format!("Puzzel: {}", state.kind.label()),
+                    blocks: vec![DocumentBlock::Puzzle(PuzzleBlock {
                         kind: state.kind,
                         show_header_text: true,
                         size: state.size,
@@ -93,25 +87,53 @@ pub fn show_puzzle_tab(
                         hide_in_preview: false,
                         fixed_seed: state.fixed_seed,
                         seed: state.seed,
-                    };
-                    let doc = Document {
-                        title: format!("Puzzel: {}", state.kind.label()),
-                        blocks: vec![DocumentBlock::Puzzle(block)],
-                        ..Default::default()
-                    };
-                    let compiled = compile_document(&doc, profile);
-                    match printer_state.send_bytes(&compiled.bytes) {
-                        Ok(msg) => {
-                            *status_message = format!(
-                                "{msg} ({} bytes als ‘{}’, seed #{})",
-                                compiled.bytes.len(),
-                                state.kind.label(),
-                                state.seed % 1_000_000
-                            );
+                    })],
+                    ..Default::default()
+                };
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - 6.0) / 2.0;
+                    let print_btn = ui.add_sized(
+                        [w.max(120.0), 44.0],
+                        egui::Button::new(egui::RichText::new("Genereer & afdruk nu").strong()),
+                    );
+                    let png_btn = ui
+                        .add_sized(
+                            [w.max(120.0), 44.0],
+                            egui::Button::new(egui::RichText::new("Genereer & PNG").strong()),
+                        )
+                        .on_hover_text("Genereer de puzzel en sla de bon af als PNG (i.p.v. afdrukken)");
+                    if print_btn.clicked() || png_btn.clicked() {
+                        if !state.fixed_seed {
+                            state.seed = next_random_seed(state.seed.wrapping_add(1));
                         }
-                        Err(e) => *status_message = format!("Afdrukfout: {e}"),
+                        let doc = build_doc(state);
+                        let compiled = compile_document(&doc, profile);
+                        if print_btn.clicked() {
+                            match printer_state.send_bytes(&compiled.bytes) {
+                                Ok(msg) => {
+                                    *status_message = format!(
+                                        "{msg} ({} bytes als ‘{}’, seed #{})",
+                                        compiled.bytes.len(),
+                                        state.kind.label(),
+                                        state.seed % 1_000_000
+                                    );
+                                }
+                                Err(e) => *status_message = format!("Afdrukfout: {e}"),
+                            }
+                        } else {
+                            match crate::ui::png_export::export_png(
+                                &compiled,
+                                profile,
+                                "Puzzel exporteren als PNG",
+                                "puzzel.png",
+                            ) {
+                                Some(Ok(msg)) => *status_message = msg,
+                                Some(Err(e)) => *status_message = e,
+                                None => {}
+                            }
+                        }
                     }
-                }
+                });
                 ui.weak(if state.fixed_seed {
                     format!("Vaste seed #{} — elke afdruk is identiek.", state.seed % 1_000_000)
                 } else {
