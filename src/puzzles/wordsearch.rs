@@ -8,10 +8,31 @@ use std::sync::{Mutex, OnceLock};
 use super::grid::GridRenderer;
 use super::rng::Rng;
 
-const WORDS: &[&str] = &[
+/// Downloaded list of the most-used Dutch words (top 2000 of the 50k frequency
+/// list, filtered to alphabetic words of 4–9 letters) — see assets/words-nl.txt.
+static WORDS_NL: &str = include_str!("../../assets/words-nl.txt");
+
+/// Small built-in fallback in case the asset is unavailable.
+const WORDS_FALLBACK: &[&str] = &[
     "PRINTER", "KOFFIE", "MATRIX", "PAPIER", "KASSA", "BONNETJE", "REKENING", "STEMPEL",
-    "STAR", "BON", "ETEN", "DRANK", "TAART", "Kado", "MUNT", "EURO", "BEDRIJF", "WINKEL",
+    "TAART", "BEDRIJF", "WINKEL", "MUZIEK", "SCHOOL", "WERELD", "VRIEND",
 ];
+
+fn word_pool() -> &'static [&'static str] {
+    static POOL: OnceLock<Vec<&'static str>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let words: Vec<&str> = WORDS_NL
+            .lines()
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .collect();
+        if words.len() >= 200 {
+            words
+        } else {
+            WORDS_FALLBACK.to_vec()
+        }
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WordSearchPuzzle {
@@ -59,7 +80,7 @@ pub fn generate_wordsearch(size: usize, seed: u64) -> WordSearchPuzzle {
     let mut grid: Vec<char> = vec![' '; n * n];
     let mut words: Vec<String> = Vec::new();
 
-    let mut candidates: Vec<&'static str> = WORDS
+    let mut candidates: Vec<&'static str> = word_pool()
         .iter()
         .copied()
         .filter(|w| w.chars().count() <= n)
