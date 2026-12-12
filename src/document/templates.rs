@@ -4,11 +4,13 @@ use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 
 use super::model::{
     DividerBlock, DividerStyle, Document, DocumentBlock, ImageBlock, KeyValueBlock, MarkdownBlock,
-    PrinterAction, SudokuBlock, TextAlign, TextBlock, TextStyle,
+    NonogramBlock, PrinterAction, SudokuBlock, SuguruBlock, TextAlign, TextBlock, TextStyle,
 };
 use crate::protocol::commands::FontKind;
 use crate::protocol::custom_chars::CustomGlyphBank;
 use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions};
+use crate::puzzles::sudoku::SudokuDifficulty;
+use crate::puzzles::suguru::SuguruDifficulty;
 
 /// Generate a crisp built-in star/gradient test PNG image so users can test dithering immediately.
 pub fn demo_test_image_block() -> ImageBlock {
@@ -208,6 +210,45 @@ pub fn template_stijltest() -> Document {
             DocumentBlock::Divider(DividerBlock {
                 style: DividerStyle::Stars,
                 emphasized: true,
+            }),
+            DocumentBlock::Markdown(MarkdownBlock {
+                name: "markdown-test.md".into(),
+                source: "## Markdown-test\nTekst met **vet**, *cursief* en `code`.\n- Eerste punt\n- Tweede punt\n> Een kort citaat op bonpapier.".into(),
+                font: FontKind::Font5x9TwoPulse,
+            }),
+            DocumentBlock::Divider(DividerBlock {
+                style: DividerStyle::Dashed,
+                emphasized: false,
+            }),
+            DocumentBlock::Sudoku(SudokuBlock {
+                title: "SUDOKU".into(),
+                show_header_text: true,
+                difficulty: SudokuDifficulty::Medium,
+                include_solution: false,
+                hide_in_preview: false,
+                fixed_seed: true,
+                seed: 12345,
+            }),
+            DocumentBlock::Feed { lines: 1 },
+            DocumentBlock::Suguru(SuguruBlock {
+                title: "SUGURU".into(),
+                show_header_text: true,
+                size: 6,
+                difficulty: SuguruDifficulty::Medium,
+                include_solution: false,
+                hide_in_preview: false,
+                fixed_seed: true,
+                seed: 23456,
+            }),
+            DocumentBlock::Feed { lines: 1 },
+            DocumentBlock::Nonogram(NonogramBlock {
+                title: "NONOGRAM".into(),
+                show_header_text: true,
+                size: 8,
+                include_solution: false,
+                hide_in_preview: false,
+                fixed_seed: true,
+                seed: 34567,
             }),
         ],
         ..Default::default()

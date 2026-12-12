@@ -27,11 +27,21 @@ use super::worker::PreviewWorker;
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(140);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum RightTab {
+pub enum RightTab {
     #[default]
     Printer,
     CustomChars,
     Inspector,
+}
+
+/// Optional CLI launch parameters (e.g. automated clean window screenshots for docs).
+#[derive(Debug, Clone, Default)]
+pub struct StartupOptions {
+    pub initial_template: Option<String>,
+    pub initial_tab: Option<RightTab>,
+    pub initial_block: Option<usize>,
+    pub hide_tools: bool,
+    pub screenshot_path: Option<std::path::PathBuf>,
 }
 
 pub struct BonnenPrinterApp {
@@ -58,15 +68,30 @@ pub struct BonnenPrinterApp {
     dispatched_revision: u64,
     completed_revision: u64,
     dirty_since: Option<Instant>,
+
+    // Optional automated screenshot capture
+    screenshot_path: Option<std::path::PathBuf>,
+    screenshot_requested: bool,
+    frames_after_ready: u32,
 }
 
 impl BonnenPrinterApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, startup: StartupOptions) -> Self {
         install_system_fallback_fonts(&cc.egui_ctx);
-        let ui_prefs = UiPreferences::default();
+        let mut ui_prefs = UiPreferences::default();
+        if startup.hide_tools {
+            ui_prefs.show_tools_panel = false;
+        }
         apply_accessible_style(&cc.egui_ctx, &ui_prefs);
 
-        let doc = Document::default();
+        let doc = match startup.initial_template.as_deref() {
+            Some("stijltest") => template_stijltest(),
+            Some("kassabon") => template_kassabon(),
+            Some("banner") => template_banner(),
+            Some("sudoku") => template_sudoku(),
+            Some("readme") => template_readme(),
+            _ => Document::default(),
+        };
         let profile = PrinterProfile::default();
         let compiled = CompiledDocument {
             commands: Vec::new(),
@@ -77,20 +102,25 @@ impl BonnenPrinterApp {
         let worker = PreviewWorker::spawn(cc.egui_ctx.clone());
         worker.submit(1, doc.clone(), profile.clone());
 
+        let selected_block = startup
+            .initial_block
+            .filter(|&i| i < doc.blocks.len())
+            .or_else(|| if doc.blocks.is_empty() { None } else { Some(0) });
+
         Self {
             ui_prefs,
             style_dirty: false,
             doc,
             profile,
             compiled,
-            selected_block: Some(0),
+            selected_block,
             preview: PreviewState::default(),
             custom_char_state: CustomCharEditorState::default(),
             symbol_picker_target: None,
             printer_state: PrinterPanelState::default(),
             inspector_tab: InspectorTab::default(),
             inspector_cache: InspectorCache::default(),
-            right_tab: RightTab::Printer,
+            right_tab: startup.initial_tab.unwrap_or(RightTab::Printer),
             settings_open: false,
             status_message: "Gereed — verbonden met Virtuele SP300 (testmodus).".into(),
             worker,
@@ -98,6 +128,9 @@ impl BonnenPrinterApp {
             dispatched_revision: 1,
             completed_revision: 0,
             dirty_since: None,
+            screenshot_path: startup.screenshot_path,
+            screenshot_requested: false,
+            frames_after_ready: 0,
         }
     }
 
@@ -614,6 +647,44 @@ impl eframe::App for BonnenPrinterApp {
             if let Some(DocumentBlock::Text(tb)) = self.doc.blocks.get_mut(block_idx) {
                 tb.text.push(ch);
                 self.schedule_recompile();
+            }
+        }
+
+        // Handle automated window screenshot capture if launched with `--screenshot`
+        if let Some(out_path) = self.screenshot_path.clone() {
+            // Check if egui delivered the screenshot image
+            let captured = ctx.input(|i| {
+                i.events.iter().find_map(|ev| {
+                    if let egui::Event::Screenshot { image, .. } = ev {
+                        Some(image.clone())
+                    } else {
+                        None
+                    }
+                })
+            });
+
+            if let Some(color_img) = captured {
+                let [w, h] = color_img.size;
+                let mut rgba = Vec::with_capacity(w * h * 4);
+                for px in &color_img.pixels {
+                    rgba.extend_from_slice(&px.to_array());
+                }
+                if let Some(parent) = out_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, rgba) {
+                    let _ = buf.save(&out_path);
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if self.completed_revision >= self.pending_revision {
+                self.frames_after_ready += 1;
+                if self.frames_after_ready >= 12 && !self.screenshot_requested {
+                    self.screenshot_requested = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+                }
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint();
             }
         }
     }

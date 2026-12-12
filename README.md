@@ -34,6 +34,18 @@ Een uitbreidbare, Nederlandstalige desktopapplicatie in **Rust** (`egui` / `efra
 
 ---
 
+## Screenshots
+
+**WYSIWYG-studio met live dot-matrix voorbeeld:**
+
+![GUI met WYSIWYG-voorbeeld](docs/screenshots/gui-stijltest-preview.png)
+
+**Gesimuleerde afdruk van de SP300 Stijltest (tekststijlen, afbeeldingen, Markdown, Sudoku, Suguru, Nonogram):**
+
+![Gesimuleerde bon](docs/screenshots/stijltest-bon.png)
+
+---
+
 ## Installatie
 
 ### 1. Benodigdheden installeren
