@@ -287,6 +287,7 @@ impl eframe::App for BonnenPrinterApp {
                     result.height,
                     &result.rgba,
                     result.markers,
+                    result.truncated,
                 );
             }
         }

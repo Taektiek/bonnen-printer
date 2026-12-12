@@ -3,27 +3,35 @@ use eframe::egui;
 use crate::document::compiler::CompiledDocument;
 use crate::simulator::canvas::PaperEventMarker;
 
-/// Cached GPU texture for the authentic Star SP300 dot-matrix paper strip preview.
+/// Maximum height per GPU texture tile so we never exceed OpenGL's `GL_MAX_TEXTURE_SIZE`.
+const MAX_TILE_HEIGHT: usize = 2048;
+
+struct PreviewTile {
+    texture: egui::TextureHandle,
+    size: [usize; 2],
+}
+
+/// Cached tiled GPU textures for the authentic Star SP300 dot-matrix paper strip preview.
 pub struct PreviewState {
     pub zoom: f32,
-    texture: Option<egui::TextureHandle>,
-    img_size: [usize; 2],
+    tiles: Vec<PreviewTile>,
     markers: Vec<PaperEventMarker>,
+    truncated: bool,
 }
 
 impl Default for PreviewState {
     fn default() -> Self {
         Self {
             zoom: 1.0,
-            texture: None,
-            img_size: [0, 0],
+            tiles: Vec::new(),
             markers: Vec::new(),
+            truncated: false,
         }
     }
 }
 
 impl PreviewState {
-    /// Upload a freshly rendered RGBA buffer from the background worker to a GPU texture.
+    /// Upload a freshly rendered RGBA buffer from the background worker as vertical GPU tiles.
     pub fn apply_render(
         &mut self,
         ctx: &egui::Context,
@@ -31,15 +39,40 @@ impl PreviewState {
         height: usize,
         rgba: &[u8],
         markers: Vec<PaperEventMarker>,
+        truncated: bool,
     ) {
-        let color_img = egui::ColorImage::from_rgba_unmultiplied([width, height], rgba);
-        self.img_size = [width, height];
+        self.tiles.clear();
         self.markers = markers;
-        self.texture = Some(ctx.load_texture(
-            "sp300_paper_preview",
-            color_img,
-            egui::TextureOptions::NEAREST,
-        ));
+        self.truncated = truncated;
+
+        if width == 0 || height == 0 {
+            return;
+        }
+
+        let row_bytes = width * 4;
+        let mut y = 0usize;
+        let mut tile_idx = 0usize;
+
+        while y < height {
+            let tile_h = (height - y).min(MAX_TILE_HEIGHT);
+            let start = y * row_bytes;
+            let end = (y + tile_h) * row_bytes;
+            if end <= rgba.len() {
+                let color_img =
+                    egui::ColorImage::from_rgba_unmultiplied([width, tile_h], &rgba[start..end]);
+                let tex = ctx.load_texture(
+                    format!("sp300_paper_tile_{tile_idx}"),
+                    color_img,
+                    egui::TextureOptions::NEAREST,
+                );
+                self.tiles.push(PreviewTile {
+                    texture: tex,
+                    size: [width, tile_h],
+                });
+            }
+            y += tile_h;
+            tile_idx += 1;
+        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, compiled: &CompiledDocument, is_updating: bool) {
@@ -86,11 +119,7 @@ impl PreviewState {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    if let Some(tex) = &self.texture {
-                        let size = egui::vec2(
-                            self.img_size[0] as f32 * self.zoom,
-                            self.img_size[1] as f32 * self.zoom,
-                        );
+                    if !self.tiles.is_empty() {
                         egui::Frame::NONE
                             .shadow(egui::Shadow {
                                 offset: [0, 3],
@@ -99,8 +128,23 @@ impl PreviewState {
                                 color: egui::Color32::from_black_alpha(90),
                             })
                             .show(ui, |ui| {
-                                ui.image(egui::load::SizedTexture::new(tex.id(), size));
+                                ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+                                for tile in &self.tiles {
+                                    let size = egui::vec2(
+                                        tile.size[0] as f32 * self.zoom,
+                                        tile.size[1] as f32 * self.zoom,
+                                    );
+                                    ui.image(egui::load::SizedTexture::new(tile.texture.id(), size));
+                                }
                             });
+
+                        if self.truncated {
+                            ui.add_space(6.0);
+                            ui.colored_label(
+                                egui::Color32::from_rgb(240, 190, 90),
+                                "Voorbeeld ingekort wegens lengte — bij afdrukken wordt wel het volledige document verzonden.",
+                            );
+                        }
                     } else {
                         ui.add_space(40.0);
                         ui.spinner();

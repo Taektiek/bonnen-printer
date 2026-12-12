@@ -21,6 +21,7 @@ pub struct RenderResult {
     pub width: usize,
     pub height: usize,
     pub rgba: Vec<u8>,
+    pub truncated: bool,
 }
 
 /// Off-thread compiler + authentic dot-matrix rasterizer.
@@ -55,6 +56,7 @@ impl PreviewWorker {
                         width,
                         height,
                         rgba,
+                        truncated: paper.truncated,
                     };
 
                     if res_tx.send(result).is_err() {

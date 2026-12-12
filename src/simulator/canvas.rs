@@ -13,6 +13,10 @@ pub struct PaperEventMarker {
     pub label_nl: String,
 }
 
+/// Maximum vertical dots rendered in the on-screen preview (~12 meters of receipt paper)
+/// to keep memory usage bounded while printing remains completely unlimited.
+pub const MAX_PREVIEW_HEIGHT_DOTS: usize = 16_000;
+
 /// Authentic virtual dot-matrix paper strip produced by executing a `Sp300Command` stream.
 #[derive(Debug, Clone)]
 pub struct SimulatedPaper {
@@ -24,6 +28,8 @@ pub struct SimulatedPaper {
     pub ink: Vec<u8>,
     /// Visual markers for buzzer, auto-cutter, drawer kick, etc.
     pub markers: Vec<PaperEventMarker>,
+    /// True if the on-screen preview was truncated at `MAX_PREVIEW_HEIGHT_DOTS`.
+    pub truncated: bool,
 }
 
 impl SimulatedPaper {
@@ -34,17 +40,28 @@ impl SimulatedPaper {
             height_dots: initial_h,
             ink: vec![0u8; width_half_dots * initial_h],
             markers: Vec::new(),
+            truncated: false,
         }
     }
 
     fn ensure_height(&mut self, needed_h: usize) {
-        if needed_h > self.height_dots {
-            self.height_dots = needed_h;
+        let clamped = if needed_h > MAX_PREVIEW_HEIGHT_DOTS {
+            self.truncated = true;
+            MAX_PREVIEW_HEIGHT_DOTS
+        } else {
+            needed_h
+        };
+        if clamped > self.height_dots {
+            self.height_dots = clamped;
             self.ink.resize(self.width_half_dots * self.height_dots, 0);
         }
     }
 
     fn strike(&mut self, x: usize, y: usize, amount: u8) {
+        if y >= MAX_PREVIEW_HEIGHT_DOTS {
+            self.truncated = true;
+            return;
+        }
         if x < self.width_half_dots {
             self.ensure_height(y + 1);
             let idx = y * self.width_half_dots + x;

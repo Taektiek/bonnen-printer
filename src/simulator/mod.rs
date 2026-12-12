@@ -37,4 +37,25 @@ mod tests {
         let (w, h, rgba) = paper.render_rgba();
         assert_eq!(rgba.len(), w * h * 4);
     }
+
+    #[test]
+    fn test_simulator_handles_very_long_document_without_crashing() {
+        use super::canvas::MAX_PREVIEW_HEIGHT_DOTS;
+        let long_text = "Dit is een lange regel tekst uit een Wikipedia-artikel.\n".repeat(2500);
+        let doc = Document {
+            title: "Lang artikel".into(),
+            blocks: vec![DocumentBlock::Text(TextBlock {
+                text: long_text,
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        let profile = PrinterProfile::default();
+        let compiled = compile_document(&doc, &profile);
+        let paper = simulate_commands(&compiled.commands, &profile);
+        assert!(paper.truncated);
+        assert_eq!(paper.height_dots, MAX_PREVIEW_HEIGHT_DOTS);
+        let (w, h, rgba) = paper.render_rgba();
+        assert_eq!(rgba.len(), w * h * 4);
+    }
 }
