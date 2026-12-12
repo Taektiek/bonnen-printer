@@ -303,6 +303,17 @@ mod tests {
         assert!(compiled.warnings.is_empty());
         let text = String::from_utf8_lossy(&compiled.bytes);
         assert!(text.contains("Regels:"), "rules header must be printed");
+        // Every printed text line must fit the 5x9 column width (44 cols)
+        use crate::protocol::commands::Sp300Command;
+        for cmd in &compiled.commands {
+            if let Sp300Command::RawBytes(bytes) = cmd {
+                let line = String::from_utf8_lossy(bytes);
+                assert!(
+                    line.chars().count() <= 44,
+                    "line too wide for the paper: {line:?}"
+                );
+            }
+        }
 
         // Without the flag, no rules text
         let document2 = Document {

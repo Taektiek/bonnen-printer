@@ -1102,13 +1102,16 @@ fn compile_puzzle_block(
         let mut rule_lines = vec!["Regels:".to_string()];
         rule_lines.extend(def.rules().iter().map(|r| format!("- {r}")));
         for line in rule_lines {
-            let enc = encode_text(
-                profile.codepage,
-                profile.international_charset,
-                &align_line(&line, sub_cols, TextAlign::Left),
-            );
-            commands.push(Sp300Command::RawBytes(enc.bytes));
-            commands.push(Sp300Command::LineFeed);
+            // Wrap to the printable width so long rules break onto multiple lines
+            for wrapped in wrap_line(&line, sub_cols) {
+                let enc = encode_text(
+                    profile.codepage,
+                    profile.international_charset,
+                    &align_line(&wrapped, sub_cols, TextAlign::Left),
+                );
+                commands.push(Sp300Command::RawBytes(enc.bytes));
+                commands.push(Sp300Command::LineFeed);
+            }
         }
         *has_printed_anything = true;
     }
@@ -1184,13 +1187,15 @@ fn emit_puzzle_render(
                 *active_font = FontKind::Font5x9TwoPulse;
             }
             for line in lines {
-                let enc = encode_text(
-                    profile.codepage,
-                    profile.international_charset,
-                    &align_line(&line, sub_cols, TextAlign::Center),
-                );
-                commands.push(Sp300Command::RawBytes(enc.bytes));
-                commands.push(Sp300Command::LineFeed);
+                for wrapped in wrap_line(&line, sub_cols) {
+                    let enc = encode_text(
+                        profile.codepage,
+                        profile.international_charset,
+                        &align_line(&wrapped, sub_cols, TextAlign::Center),
+                    );
+                    commands.push(Sp300Command::RawBytes(enc.bytes));
+                    commands.push(Sp300Command::LineFeed);
+                }
             }
             *has_printed_anything = true;
         }
