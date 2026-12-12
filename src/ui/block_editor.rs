@@ -52,7 +52,9 @@ pub fn show_block_editor(
             events.request_add_image = true;
         }
         if ui.button("+ Formule").clicked() {
-            doc.blocks.push(DocumentBlock::Math(MathBlock::default()));
+            doc.blocks.push(DocumentBlock::Math(MathBlock::with_syntax(
+                profile.default_math_syntax,
+            )));
             *selected_block = Some(doc.blocks.len() - 1);
             events.changed = true;
         }
@@ -122,6 +124,7 @@ pub fn show_block_editor(
                         ui.visuals().widgets.noninteractive.bg_stroke
                     });
 
+                ui.push_id(("block_card", idx), |ui| {
                 frame.show(ui, |ui| {
                     // Block header row
                     ui.horizontal(|ui| {
@@ -318,6 +321,7 @@ pub fn show_block_editor(
                             });
                         }
                     }
+                });
                 });
                 ui.add_space(4.0);
             }

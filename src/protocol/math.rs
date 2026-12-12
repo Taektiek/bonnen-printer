@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 /// Supported math typesetting syntaxes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum MathSyntax {
-    #[default]
     Latex,
+    #[default]
     Typst,
 }
 
@@ -93,8 +93,11 @@ pub fn render_math_to_image(
     if let Ok(guard) = cache.lock() {
         if let Some(cached) = guard.get(&key) {
             return match cached {
-                Ok(png_bytes) => image::load_from_memory(png_bytes)
-                    .map_err(|e| format!("Gecachte PNG ongeldig: {e}")),
+                Ok(png_bytes) => {
+                    let img = image::load_from_memory(png_bytes)
+                        .map_err(|e| format!("Gecachte PNG ongeldig: {e}"))?;
+                    Ok(trim_white_margins(&img, 2))
+                }
                 Err(e) => Err(e.clone()),
             };
         }

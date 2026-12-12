@@ -210,11 +210,11 @@ pub struct MathBlock {
     pub image_options: ImageProcessOptions,
 }
 
-impl Default for MathBlock {
-    fn default() -> Self {
+impl MathBlock {
+    pub fn with_syntax(syntax: MathSyntax) -> Self {
         Self {
-            syntax: MathSyntax::Latex,
-            formula: MathSyntax::Latex.default_formula().into(),
+            syntax,
+            formula: syntax.default_formula().into(),
             display_mode: true,
             dpi: 180,
             auto_width: true,
@@ -230,6 +230,12 @@ impl Default for MathBlock {
                 unidirectional: true,
             },
         }
+    }
+}
+
+impl Default for MathBlock {
+    fn default() -> Self {
+        Self::with_syntax(MathSyntax::Typst)
     }
 }
 

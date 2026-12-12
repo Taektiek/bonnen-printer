@@ -3,6 +3,7 @@ use eframe::egui;
 use crate::document::profile::{FeedMechanism, LineSpacing, PrinterProfile};
 use crate::protocol::codepage::CodePage;
 use crate::protocol::commands::InternationalCharset;
+use crate::protocol::math::MathSyntax;
 
 /// Modal window for configuring Star SP300 hardware capabilities and DIP-switch settings.
 /// Everything can be updated later once the user inspects their exact SP300 model.
@@ -117,6 +118,23 @@ pub fn show_settings_window(
                     {
                         changed = true;
                     }
+                    ui.end_row();
+
+                    ui.label("Standaard formule-syntaxis:");
+                    ui.horizontal(|ui| {
+                        for s in [MathSyntax::Typst, MathSyntax::Latex] {
+                            if ui
+                                .selectable_value(
+                                    &mut profile.default_math_syntax,
+                                    s,
+                                    s.label_nl(),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                        }
+                    });
                     ui.end_row();
                 });
 

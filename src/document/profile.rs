@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::protocol::codepage::CodePage;
 use crate::protocol::commands::{FontKind, InternationalCharset};
+use crate::protocol::math::MathSyntax;
 
 /// Paper feed mechanism type (Manual p. 37).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -74,6 +75,9 @@ pub struct PrinterProfile {
     pub has_cash_drawer: bool,
     pub unidirectional_for_graphics: bool,
     pub default_line_spacing: LineSpacing,
+    /// Default syntax for newly added math formula blocks (Typst by default).
+    #[serde(default)]
+    pub default_math_syntax: MathSyntax,
     /// Number of blank lines to feed at the end of a print job so the receipt clears the tear bar.
     pub end_feed_lines: u8,
 }
@@ -91,6 +95,7 @@ impl Default for PrinterProfile {
             has_cash_drawer: false,
             unidirectional_for_graphics: true,
             default_line_spacing: LineSpacing::OneSixth,
+            default_math_syntax: MathSyntax::Typst,
             end_feed_lines: 4,
         }
     }
