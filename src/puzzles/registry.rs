@@ -123,6 +123,12 @@ pub trait PuzzleDef: Send + Sync {
     fn default_size(&self) -> usize {
         self.sizes()[0]
     }
+    /// When `Some((min, max))`, the size option is shown as a free numeric
+    /// height textbox clamped to `[min, max]` instead of a combo box
+    /// (Suguru: width is fixed, height is entered manually).
+    fn height_input(&self) -> Option<(usize, usize)> {
+        None
+    }
     /// Selectable difficulty labels (empty = no difficulty setting).
     fn difficulties(&self) -> &'static [&'static str];
     fn generate(&self, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc;
@@ -224,7 +230,10 @@ impl PuzzleDef for SuguruDef {
         PuzzleKind::Suguru.blurb()
     }
     fn sizes(&self) -> &'static [usize] {
-        &[6, 8]
+        &[24]
+    }
+    fn height_input(&self) -> Option<(usize, usize)> {
+        Some((8, 512))
     }
     fn difficulties(&self) -> &'static [&'static str] {
         &["Makkelijk", "Gemiddeld", "Moeilijk"]
@@ -276,7 +285,7 @@ impl PuzzleDef for SuguruDef {
         ]
     }
     fn preview_png(&self) -> Vec<u8> {
-        let p = suguru::generate_suguru_cached(6, SuguruDifficulty::Medium, 424_242);
+        let p = suguru::generate_suguru_cached(24, SuguruDifficulty::Medium, 424_242);
         suguru::render_suguru_png(&p, false, 13)
     }
 }

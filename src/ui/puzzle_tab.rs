@@ -156,6 +156,19 @@ pub fn show_puzzle_tab(
                             });
                     });
                     ui.add_space(6.0);
+                } else if let Some((min, max)) = def.height_input() {
+                    ui.horizontal(|ui| {
+                        ui.label("Hoogte:");
+                        let mut h = (if state.size == 0 { def.default_size() } else { state.size }).clamp(min, max);
+                        if ui
+                            .add(egui::DragValue::new(&mut h).range(min..=max))
+                            .changed()
+                        {
+                            state.size = h;
+                        }
+                        ui.weak(format!("(breedte is altijd 8, max {max})"));
+                    });
+                    ui.add_space(6.0);
                 }
                 if !def.difficulties().is_empty() {
                     ui.label("Moeilijkheidsgraad:");

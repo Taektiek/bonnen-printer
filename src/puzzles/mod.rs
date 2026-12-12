@@ -105,9 +105,11 @@ mod tests {
             render_suguru_png, validate_suguru,
         };
 
-        let p = generate_suguru(6, SuguruDifficulty::Medium, 77777);
-        assert_eq!(p.size, 6);
-        assert!(p.height >= 4 * p.size, "tall board: height must be 4x width");
+        let p = generate_suguru(24, SuguruDifficulty::Medium, 77777);
+        assert_eq!(p.size, 8, "suguru width is fixed at 8");
+        assert_eq!(p.height, 24, "height comes from the size parameter");
+        // clamped to even, within [8, 512] (only the cheap end is generated here)
+        assert_eq!(generate_suguru(7, SuguruDifficulty::Medium, 1).height, 8);
 
         // Solution satisfies all Suguru rules and clues match it
         assert!(validate_suguru(&p));

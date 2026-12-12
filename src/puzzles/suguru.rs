@@ -64,12 +64,14 @@ pub struct SuguruPuzzle {
     pub clue_count: usize,
 }
 
-/// Map the UI `size` to a tall rectangular board: width is `size` rounded to an
-/// even number in 6..=8, height is 4x the width (even, clamped to 12..=40).
+/// Map the UI `size` (a manually entered height) to a tall rectangular board:
+/// width is always 8, height is `size` clamped to an even number in 8..=512
+/// (default 24 when `size == 0`). Even dimensions are required by the
+/// constructive layout in the tectonic pipeline.
 fn dims(size: usize) -> (usize, usize) {
-    let w = (size.clamp(6, 8) / 2) * 2;
-    let h = ((w * 4).clamp(12, 40) / 2) * 2;
-    (w, h)
+    let h = if size == 0 { 24 } else { size };
+    let h = (h.clamp(8, 512) / 2) * 2;
+    (8, h)
 }
 
 fn to_board(p: &SuguruPuzzle) -> Board {

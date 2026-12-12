@@ -1176,6 +1176,24 @@ fn edit_puzzle_block(
                     }
                 });
         });
+    } else if let Some((min, max)) = def.height_input() {
+        // Free height input (Suguru: width fixed, height manual)
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label("Hoogte:");
+            let mut h = pb.effective_size().clamp(min, max);
+            if ui
+                .add(egui::DragValue::new(&mut h).range(min..=max))
+                .changed()
+            {
+                pb.size = h;
+                if !pb.fixed_seed {
+                    pb.regenerate();
+                }
+                changed = true;
+            }
+            ui.weak(format!("(breedte is altijd 8, max {max})"));
+        });
     }
 
     if !def.difficulties().is_empty() {
