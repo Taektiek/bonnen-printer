@@ -6,6 +6,7 @@ use crate::protocol::graphics::{
 use crate::protocol::math::render_math_to_image;
 use crate::puzzles::sudoku::{generate_sudoku_cached, render_sudoku_png};
 
+use super::markdown::compile_markdown;
 use super::model::{Document, DocumentBlock, PrinterAction, TextAlign, TextBlock};
 use super::profile::{LineSpacing, PrinterProfile};
 use super::rules::enforce_text_block_rules;
@@ -325,6 +326,19 @@ pub fn compile_document_with_mode(
                     commands.push(Sp300Command::SetDownloadCharsetEnabled(false));
                 }
                 has_printed_anything = true;
+            }
+
+            DocumentBlock::Markdown(md) => {
+                compile_markdown(
+                    &md.source,
+                    md.font,
+                    profile,
+                    &mut active_font,
+                    &mut commands,
+                    &mut warnings,
+                    block_idx,
+                    &mut has_printed_anything,
+                );
             }
 
             DocumentBlock::Image(img_block) => match img_block.decode_image() {

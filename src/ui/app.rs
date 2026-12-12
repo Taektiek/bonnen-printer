@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 
 use crate::document::compiler::{CompiledDocument, compile_document};
-use crate::document::model::{Document, DocumentBlock, ImageBlock, TextAlign, TextBlock, TextStyle};
+use crate::document::model::{
+    Document, DocumentBlock, ImageBlock, MarkdownBlock, TextAlign, TextBlock, TextStyle,
+};
 use crate::document::profile::PrinterProfile;
 use crate::document::templates::{
     demo_test_image_block, template_banner, template_kassabon, template_stijltest, template_sudoku,
@@ -320,6 +322,37 @@ impl eframe::App for BonnenPrinterApp {
                         }
                         if ui.button("Opslaan... (Ctrl+S)").clicked() {
                             self.handle_save();
+                            ui.close_menu();
+                        }
+                        if ui.button("Importeer Markdown / TXT...").clicked() {
+                            if let Some(path) = pick_open_file(
+                                "Markdown of tekstbestand importeren",
+                                "Markdown / Tekst",
+                                &["md", "markdown", "txt"],
+                            ) {
+                                match std::fs::read_to_string(&path) {
+                                    Ok(source) => {
+                                        let name = path
+                                            .file_name()
+                                            .map(|n| n.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "bestand.md".into());
+                                        self.doc.blocks.push(DocumentBlock::Markdown(
+                                            MarkdownBlock {
+                                                name: name.clone(),
+                                                source,
+                                                ..Default::default()
+                                            },
+                                        ));
+                                        self.selected_block = Some(self.doc.blocks.len() - 1);
+                                        self.dispatch_recompile_now();
+                                        self.status_message =
+                                            format!("Geïmporteerd als blok: {name}");
+                                    }
+                                    Err(e) => {
+                                        self.status_message = format!("Importeren mislukt: {e}");
+                                    }
+                                }
+                            }
                             ui.close_menu();
                         }
                         ui.separator();

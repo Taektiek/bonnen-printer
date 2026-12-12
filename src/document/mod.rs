@@ -1,4 +1,5 @@
 pub mod compiler;
+pub mod markdown;
 pub mod model;
 pub mod profile;
 pub mod rules;
@@ -101,5 +102,25 @@ mod tests {
             let paper = simulate_commands(&compiled.commands, &profile);
             assert!(paper.ink.iter().any(|&v| v > 0));
         }
+    }
+
+    #[test]
+    fn test_markdown_block_compiles_headings_and_inline_styles() {
+        use super::model::MarkdownBlock;
+        let doc = Document {
+            title: "MD Test".into(),
+            blocks: vec![DocumentBlock::Markdown(MarkdownBlock {
+                name: "test.md".into(),
+                source: "# Titel\n## Sub\nTekst met **vet**, *cursief*, `code` en [link](https://example.com).\n---\n- Een\n- Twee\n> Citaat".into(),
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        let profile = PrinterProfile::default();
+        let compiled = compile_document(&doc, &profile);
+        assert!(compiled.commands.contains(&Sp300Command::SetDoubleWidth(true)));
+        assert!(compiled.commands.contains(&Sp300Command::SetEmphasized(true)));
+        assert!(compiled.commands.contains(&Sp300Command::SetUnderline(true)));
+        assert!(compiled.commands.contains(&Sp300Command::SetHighlighted(true)));
     }
 }

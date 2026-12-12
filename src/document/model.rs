@@ -279,6 +279,24 @@ impl SudokuBlock {
     }
 }
 
+/// Imported or inline Markdown / plain text block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarkdownBlock {
+    pub name: String,
+    pub source: String,
+    pub font: FontKind,
+}
+
+impl Default for MarkdownBlock {
+    fn default() -> Self {
+        Self {
+            name: "notitie.md".into(),
+            source: "# Koptekst\n\nDit is **vet**, *cursief* en `code`.\n\n- Punt 1\n- Punt 2".into(),
+            font: FontKind::Font7x9HalfDot,
+        }
+    }
+}
+
 /// Extensible document block enum.
 /// New features (e.g. Barcode, QR, Table, more Puzzles) plug in cleanly as new variants.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -286,6 +304,7 @@ impl SudokuBlock {
 pub enum DocumentBlock {
     Text(TextBlock),
     KeyValue(KeyValueBlock),
+    Markdown(MarkdownBlock),
     Image(ImageBlock),
     Math(MathBlock),
     Sudoku(SudokuBlock),
@@ -301,6 +320,7 @@ impl DocumentBlock {
         match self {
             Self::Text(_) => "Tekst",
             Self::KeyValue(_) => "Artikel / Regel (L+R)",
+            Self::Markdown(_) => "Markdown / TXT",
             Self::Image(_) => "Afbeelding",
             Self::Math(_) => "Wiskundeformule",
             Self::Sudoku(_) => "Puzzel: Sudoku",

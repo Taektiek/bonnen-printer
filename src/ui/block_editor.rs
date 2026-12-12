@@ -1,14 +1,15 @@
 use eframe::egui;
 
 use crate::document::model::{
-    DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, MathBlock, PrinterAction,
-    SudokuBlock, TextAlign, TextBlock,
+    DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, MarkdownBlock, MathBlock,
+    PrinterAction, SudokuBlock, TextAlign, TextBlock,
 };
 use crate::document::profile::{LineSpacing, PrinterProfile};
 use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_rules};
 use crate::protocol::commands::FontKind;
 use crate::protocol::math::MathSyntax;
 use crate::puzzles::sudoku::SudokuDifficulty;
+use crate::ui::file_dialog::pick_open_file;
 
 /// Result of rendering the Advanced block editor panel for one frame.
 #[derive(Default)]
@@ -32,6 +33,7 @@ fn block_summary(block: &DocumentBlock) -> String {
         DocumentBlock::KeyValue(kv) => {
             truncate_chars(&format!("{} | {}", kv.left.trim(), kv.right.trim()), 28)
         }
+        DocumentBlock::Markdown(md) => truncate_chars(&md.name, 26),
         DocumentBlock::Image(img) => truncate_chars(&img.name, 26),
         DocumentBlock::Math(mb) => {
             format!("{} — {}", mb.syntax.label_nl(), truncate_chars(mb.formula.trim(), 20))
@@ -126,6 +128,36 @@ pub fn show_block_editor(
             }
         });
         ui.menu_button("+ Meer ▾", |ui| {
+            if ui.button("Markdown / TXT blok").clicked() {
+                doc.blocks
+                    .push(DocumentBlock::Markdown(MarkdownBlock::default()));
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+            if ui.button("Markdown / TXT bestand importeren...").clicked() {
+                if let Some(path) = pick_open_file(
+                    "Markdown of tekstbestand importeren",
+                    "Markdown / Tekst",
+                    &["md", "markdown", "txt"],
+                ) {
+                    if let Ok(source) = std::fs::read_to_string(&path) {
+                        let name = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "bestand.md".into());
+                        doc.blocks.push(DocumentBlock::Markdown(MarkdownBlock {
+                            name,
+                            source,
+                            font: FontKind::Font7x9HalfDot,
+                        }));
+                        *selected_block = Some(doc.blocks.len() - 1);
+                        events.changed = true;
+                    }
+                }
+                ui.close_menu();
+            }
+            ui.separator();
             if ui.button("Witruimte (regels)").clicked() {
                 doc.blocks.push(DocumentBlock::Feed { lines: 2 });
                 *selected_block = Some(doc.blocks.len() - 1);
@@ -386,6 +418,62 @@ pub fn show_block_editor(
                                             events.changed = true;
                                         }
                                     });
+                                }
+                                DocumentBlock::Markdown(md) => {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(egui::RichText::new(&md.name).weak());
+                                        if ui.small_button("Bestand laden (.md / .txt)...").clicked()
+                                        {
+                                            if let Some(path) = pick_open_file(
+                                                "Markdown of tekstbestand laden",
+                                                "Markdown / Tekst",
+                                                &["md", "markdown", "txt"],
+                                            ) {
+                                                if let Ok(text) = std::fs::read_to_string(&path) {
+                                                    md.source = text;
+                                                    if let Some(n) = path.file_name() {
+                                                        md.name = n.to_string_lossy().to_string();
+                                                    }
+                                                    events.changed = true;
+                                                }
+                                            }
+                                        }
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label("Lettertype:");
+                                        egui::ComboBox::from_id_salt(("md_font", idx))
+                                            .selected_text(md.font.label_nl())
+                                            .show_ui(ui, |ui| {
+                                                for f in [
+                                                    FontKind::Font7x9HalfDot,
+                                                    FontKind::Font5x9TwoPulse,
+                                                    FontKind::Font5x9ThreePulse,
+                                                ] {
+                                                    if ui
+                                                        .selectable_value(
+                                                            &mut md.font,
+                                                            f,
+                                                            f.label_nl(),
+                                                        )
+                                                        .changed()
+                                                    {
+                                                        events.changed = true;
+                                                    }
+                                                }
+                                            });
+                                    });
+                                    ui.weak("Ondersteund: # koppen, **vet**, *cursief*, `code`, lijsten (-), citaten (>), ---.");
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::multiline(&mut md.source)
+                                                .font(egui::TextStyle::Monospace)
+                                                .desired_rows(8)
+                                                .desired_width(f32::INFINITY),
+                                        )
+                                        .changed()
+                                    {
+                                        events.changed = true;
+                                    }
                                 }
                                 DocumentBlock::Image(img) => {
                                     ui.label(
