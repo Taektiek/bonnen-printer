@@ -2,12 +2,13 @@ use eframe::egui;
 
 use crate::document::model::{
     DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, MarkdownBlock, MathBlock,
-    PrinterAction, SudokuBlock, TextAlign, TextBlock,
+    PrinterAction, SudokuBlock, TextAlign, TextBlock, WikipediaBlock,
 };
 use crate::document::profile::{LineSpacing, PrinterProfile};
 use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_rules};
 use crate::protocol::commands::FontKind;
 use crate::protocol::math::MathSyntax;
+use crate::protocol::wikipedia::{fetch_random_wikipedia_title, fetch_wikipedia_article};
 use crate::puzzles::sudoku::SudokuDifficulty;
 use crate::ui::file_dialog::pick_open_file;
 
@@ -34,6 +35,14 @@ fn block_summary(block: &DocumentBlock) -> String {
             truncate_chars(&format!("{} | {}", kv.left.trim(), kv.right.trim()), 28)
         }
         DocumentBlock::Markdown(md) => truncate_chars(&md.name, 26),
+        DocumentBlock::Wikipedia(wb) => {
+            let label = if wb.fetched_title.is_empty() {
+                &wb.query
+            } else {
+                &wb.fetched_title
+            };
+            format!("{}: {}", wb.lang, truncate_chars(label, 22))
+        }
         DocumentBlock::Image(img) => truncate_chars(&img.name, 26),
         DocumentBlock::Math(mb) => {
             format!("{} — {}", mb.syntax.label_nl(), truncate_chars(mb.formula.trim(), 20))
@@ -128,6 +137,13 @@ pub fn show_block_editor(
             }
         });
         ui.menu_button("+ Meer ▾", |ui| {
+            if ui.button("Wikipedia-artikel").clicked() {
+                doc.blocks
+                    .push(DocumentBlock::Wikipedia(WikipediaBlock::default()));
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
             if ui.button("Markdown / TXT blok").clicked() {
                 doc.blocks
                     .push(DocumentBlock::Markdown(MarkdownBlock::default()));
@@ -472,6 +488,11 @@ pub fn show_block_editor(
                                         )
                                         .changed()
                                     {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::Wikipedia(wb) => {
+                                    if edit_wikipedia_block(ui, idx, wb) {
                                         events.changed = true;
                                     }
                                 }
@@ -1120,6 +1141,123 @@ fn edit_sudoku_block(ui: &mut egui::Ui, sb: &mut SudokuBlock) -> bool {
 
     if !sb.fixed_seed {
         ui.weak("Na elke afdruk wordt automatisch een nieuwe Sudoku gegenereerd.");
+    }
+
+    changed
+}
+
+fn edit_wikipedia_block(ui: &mut egui::Ui, idx: usize, wb: &mut WikipediaBlock) -> bool {
+    let mut changed = false;
+
+    ui.label("Artikelnaam of Wikipedia-URL:");
+    ui.add(
+        egui::TextEdit::singleline(&mut wb.query)
+            .desired_width(f32::INFINITY)
+            .hint_text("Bijv. Matrixprinter of https://nl.wikipedia.org/wiki/..."),
+    );
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Taal:");
+        for (code, label) in [("nl", "NL"), ("en", "EN"), ("de", "DE"), ("fr", "FR")] {
+            if ui.selectable_label(wb.lang == code, label).clicked() {
+                wb.lang = code.into();
+            }
+        }
+        if ui.button("Ophalen").clicked() {
+            match fetch_wikipedia_article(&wb.query, &wb.lang, wb.summary_only, wb.max_paragraphs) {
+                Ok(art) => {
+                    wb.lang = art.lang;
+                    wb.fetched_title = art.title;
+                    wb.fetched_markdown = art.markdown_body;
+                    wb.fetched_url = art.url;
+                    wb.last_error = None;
+                    changed = true;
+                }
+                Err(e) => {
+                    wb.last_error = Some(e);
+                }
+            }
+        }
+        if ui
+            .button("Willekeurig")
+            .on_hover_text("Haalt een willekeurig Wikipedia-artikel op")
+            .clicked()
+        {
+            match fetch_random_wikipedia_title(&wb.lang).and_then(|title| {
+                wb.query = title;
+                fetch_wikipedia_article(&wb.query, &wb.lang, wb.summary_only, wb.max_paragraphs)
+            }) {
+                Ok(art) => {
+                    wb.lang = art.lang;
+                    wb.fetched_title = art.title;
+                    wb.fetched_markdown = art.markdown_body;
+                    wb.fetched_url = art.url;
+                    wb.last_error = None;
+                    changed = true;
+                }
+                Err(e) => {
+                    wb.last_error = Some(e);
+                }
+            }
+        }
+    });
+
+    if let Some(err) = &wb.last_error {
+        ui.colored_label(egui::Color32::from_rgb(240, 110, 100), err);
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut wb.summary_only, "Alleen inleiding (samenvatting)");
+        if ui
+            .checkbox(&mut wb.include_source_footer, "Bron-URL onderaan")
+            .changed()
+        {
+            changed = true;
+        }
+    });
+
+    if !wb.summary_only {
+        ui.horizontal(|ui| {
+            ui.label("Max. alinea's:");
+            ui.add(egui::Slider::new(&mut wb.max_paragraphs, 1..=20));
+        });
+    }
+
+    ui.horizontal(|ui| {
+        ui.label("Lettertype:");
+        egui::ComboBox::from_id_salt(("wiki_font", idx))
+            .selected_text(wb.font.label_nl())
+            .show_ui(ui, |ui| {
+                for f in [
+                    FontKind::Font5x9TwoPulse,
+                    FontKind::Font7x9HalfDot,
+                    FontKind::Font5x9ThreePulse,
+                ] {
+                    if ui.selectable_value(&mut wb.font, f, f.label_nl()).changed() {
+                        changed = true;
+                    }
+                }
+            });
+    });
+
+    if !wb.fetched_title.is_empty() {
+        ui.separator();
+        ui.weak(format!(
+            "Opgehaald: {} ({} tekens)",
+            wb.fetched_title,
+            wb.fetched_markdown.chars().count()
+        ));
+        if ui
+            .add(
+                egui::TextEdit::multiline(&mut wb.fetched_markdown)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_rows(5)
+                    .desired_width(f32::INFINITY),
+            )
+            .changed()
+        {
+            changed = true;
+        }
     }
 
     changed

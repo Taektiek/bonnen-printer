@@ -297,6 +297,39 @@ impl Default for MarkdownBlock {
     }
 }
 
+/// Fetched Wikipedia article block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WikipediaBlock {
+    pub lang: String,
+    pub query: String,
+    pub summary_only: bool,
+    pub max_paragraphs: usize,
+    pub font: FontKind,
+    pub include_source_footer: bool,
+    pub fetched_title: String,
+    pub fetched_markdown: String,
+    pub fetched_url: String,
+    #[serde(skip)]
+    pub last_error: Option<String>,
+}
+
+impl Default for WikipediaBlock {
+    fn default() -> Self {
+        Self {
+            lang: "nl".into(),
+            query: "Matrixprinter".into(),
+            summary_only: true,
+            max_paragraphs: 4,
+            font: FontKind::Font5x9TwoPulse,
+            include_source_footer: true,
+            fetched_title: String::new(),
+            fetched_markdown: String::new(),
+            fetched_url: String::new(),
+            last_error: None,
+        }
+    }
+}
+
 /// Extensible document block enum.
 /// New features (e.g. Barcode, QR, Table, more Puzzles) plug in cleanly as new variants.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -305,6 +338,7 @@ pub enum DocumentBlock {
     Text(TextBlock),
     KeyValue(KeyValueBlock),
     Markdown(MarkdownBlock),
+    Wikipedia(WikipediaBlock),
     Image(ImageBlock),
     Math(MathBlock),
     Sudoku(SudokuBlock),
@@ -321,6 +355,7 @@ impl DocumentBlock {
             Self::Text(_) => "Tekst",
             Self::KeyValue(_) => "Artikel / Regel (L+R)",
             Self::Markdown(_) => "Markdown / TXT",
+            Self::Wikipedia(_) => "Wikipedia-artikel",
             Self::Image(_) => "Afbeelding",
             Self::Math(_) => "Wiskundeformule",
             Self::Sudoku(_) => "Puzzel: Sudoku",

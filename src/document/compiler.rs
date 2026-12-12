@@ -341,6 +341,34 @@ pub fn compile_document_with_mode(
                 );
             }
 
+            DocumentBlock::Wikipedia(wb) => {
+                if wb.fetched_markdown.trim().is_empty() {
+                    let msg = format!(
+                        "[Wikipedia: klik 'Ophalen' voor '{}']",
+                        wb.query.trim()
+                    );
+                    let enc = encode_text(profile.codepage, profile.international_charset, &msg);
+                    commands.push(Sp300Command::RawBytes(enc.bytes));
+                    commands.push(Sp300Command::LineFeed);
+                    has_printed_anything = true;
+                } else {
+                    let mut full_md = format!("# {}\n---\n{}", wb.fetched_title, wb.fetched_markdown);
+                    if wb.include_source_footer && !wb.fetched_url.is_empty() {
+                        full_md.push_str(&format!("\n---\nBron: {}", wb.fetched_url));
+                    }
+                    compile_markdown(
+                        &full_md,
+                        wb.font,
+                        profile,
+                        &mut active_font,
+                        &mut commands,
+                        &mut warnings,
+                        block_idx,
+                        &mut has_printed_anything,
+                    );
+                }
+            }
+
             DocumentBlock::Image(img_block) => match img_block.decode_image() {
                 Ok(dyn_img) => {
                     emit_raster_image(

@@ -5,6 +5,7 @@ pub mod decoder;
 pub mod graphics;
 pub mod math;
 pub mod status;
+pub mod wikipedia;
 
 #[cfg(test)]
 mod tests {
@@ -221,5 +222,34 @@ mod tests {
         assert!(compiled.warnings.is_empty(), "Warnings: {:?}", compiled.warnings);
         let paper = simulate_commands(&compiled.commands, &profile);
         assert!(paper.ink.iter().any(|&v| v > 0));
+    }
+
+    #[test]
+    fn test_wikipedia_url_and_json_parsing() {
+        use super::wikipedia::{parse_mediawiki_extract_json, parse_wikipedia_input};
+
+        let (lang, title) =
+            parse_wikipedia_input("https://en.wikipedia.org/wiki/Dot_matrix_printing", "nl");
+        assert_eq!(lang, "en");
+        assert_eq!(title, "Dot matrix printing");
+
+        let (lang2, title2) = parse_wikipedia_input("Matrixprinter", "nl");
+        assert_eq!(lang2, "nl");
+        assert_eq!(title2, "Matrixprinter");
+
+        let sample_json = r#"{
+            "query": {
+                "pages": {
+                    "123": {
+                        "title": "Matrixprinter",
+                        "extract": "Een matrixprinter is een printer.\n\n== Geschiedenis ==\nOntwikkeld in de jaren 70.\n\n== Zie ook ==\nLaserprinter"
+                    }
+                }
+            }
+        }"#;
+        let art = parse_mediawiki_extract_json(sample_json, "nl", 5).expect("parse");
+        assert_eq!(art.title, "Matrixprinter");
+        assert!(art.markdown_body.contains("## Geschiedenis"));
+        assert!(!art.markdown_body.contains("Laserprinter"));
     }
 }
