@@ -373,6 +373,18 @@ pub fn show_block_editor(
                                         if ui.checkbox(&mut kv.emphasized, "Vet").changed() {
                                             events.changed = true;
                                         }
+                                        if ui
+                                            .checkbox(
+                                                &mut kv.use_custom_charset,
+                                                "Eigen tekens (ESC %)",
+                                            )
+                                            .on_hover_text(
+                                                "Gebruik uw eigen getekende tekens (bijv. '$' als €-teken) in deze artikelregel",
+                                            )
+                                            .changed()
+                                        {
+                                            events.changed = true;
+                                        }
                                     });
                                 }
                                 DocumentBlock::Image(img) => {

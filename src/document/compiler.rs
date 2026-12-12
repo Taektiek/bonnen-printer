@@ -301,6 +301,9 @@ pub fn compile_document_with_mode(
                     format!("{} {}", kv.left, kv.right)
                 };
 
+                if kv.use_custom_charset {
+                    commands.push(Sp300Command::SetDownloadCharsetEnabled(true));
+                }
                 if kv.emphasized {
                     commands.push(Sp300Command::SetEmphasized(true));
                 }
@@ -317,6 +320,9 @@ pub fn compile_document_with_mode(
                 commands.push(Sp300Command::LineFeed);
                 if kv.emphasized {
                     commands.push(Sp300Command::SetEmphasized(false));
+                }
+                if kv.use_custom_charset {
+                    commands.push(Sp300Command::SetDownloadCharsetEnabled(false));
                 }
                 has_printed_anything = true;
             }

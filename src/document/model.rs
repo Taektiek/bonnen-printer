@@ -133,6 +133,8 @@ pub struct KeyValueBlock {
     pub fill_char: char,
     pub font: FontKind,
     pub emphasized: bool,
+    #[serde(default)]
+    pub use_custom_charset: bool,
 }
 
 impl Default for KeyValueBlock {
@@ -143,6 +145,7 @@ impl Default for KeyValueBlock {
             fill_char: ' ',
             font: FontKind::Font7x9HalfDot,
             emphasized: false,
+            use_custom_charset: false,
         }
     }
 }
