@@ -1128,31 +1128,27 @@ fn edit_puzzle_block(
 
     let def = registry::def_for(pb.kind);
 
-    // Word search: optional custom word list (comma/space/newline separated)
+    // Word search: optional custom word list (comma/space/newline separated).
+    // `custom_words` holds the raw text; it is parsed only at generation time,
+    // so typing spaces/commas is not eaten by a parse round-trip.
     if pb.kind == crate::puzzles::registry::PuzzleKind::WordSearch {
         ui.add_space(4.0);
         ui.label("Eigen woorden (gescheiden door komma of spatie):");
-        let mut text = pb.custom_words.join(", ");
         if ui
             .add(
-                egui::TextEdit::multiline(&mut text)
+                egui::TextEdit::multiline(&mut pb.custom_words)
                     .desired_width(f32::INFINITY)
-                    .desired_rows(2),
+                    .desired_rows(2)
+                    .hint_text("bijv. PRINTER, KOFFIE, MATRIX"),
             )
             .changed()
         {
-            pb.custom_words = text
-                .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
-                .map(str::trim)
-                .filter(|w| !w.is_empty())
-                .map(str::to_string)
-                .collect();
             if !pb.fixed_seed {
                 pb.regenerate();
             }
             changed = true;
         }
-        if pb.custom_words.is_empty() {
+        if pb.custom_words.trim().is_empty() {
             ui.weak("Leeg = automatisch uit de lijst met meest gebruikte Nederlandse woorden.");
         }
     }

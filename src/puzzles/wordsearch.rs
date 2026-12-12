@@ -46,26 +46,24 @@ pub struct WordSearchPuzzle {
 static CACHE: OnceLock<Mutex<HashMap<(usize, u64, u64), WordSearchPuzzle>>> = OnceLock::new();
 
 pub fn generate_wordsearch_cached(size: usize, seed: u64) -> WordSearchPuzzle {
-    generate_wordsearch_with_cached(size, seed, &[])
+    generate_wordsearch_with_cached(size, seed, "")
 }
 
 /// Parse user-supplied words: split on commas/whitespace/newlines, uppercase,
 /// keep alphabetic words that fit the grid.
-fn parse_custom_words(raw: &[String], n: usize) -> Vec<String> {
+fn parse_custom_words(raw: &str, n: usize) -> Vec<String> {
     let mut out = Vec::new();
-    for chunk in raw {
-        for w in chunk
-            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
-            .map(str::trim)
-            .filter(|w| !w.is_empty())
+    for w in raw
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+    {
+        let up: String = w.to_uppercase();
+        if up.chars().count() <= n
+            && up.chars().all(|c| c.is_alphabetic())
+            && !out.contains(&up)
         {
-            let up: String = w.to_uppercase();
-            if up.chars().count() <= n
-                && up.chars().all(|c| c.is_alphabetic())
-                && !out.contains(&up)
-            {
-                out.push(up);
-            }
+            out.push(up);
         }
     }
     out
@@ -74,15 +72,13 @@ fn parse_custom_words(raw: &[String], n: usize) -> Vec<String> {
 pub fn generate_wordsearch_with_cached(
     size: usize,
     seed: u64,
-    custom_words: &[String],
+    custom_words: &str,
 ) -> WordSearchPuzzle {
     // Custom word lists change the puzzle, so fold them into the cache key
     let mut key_hash: u64 = 0xCBF2_9CE4_8422_2325;
-    for w in custom_words {
-        for b in w.bytes() {
-            key_hash ^= b as u64;
-            key_hash = key_hash.wrapping_mul(0x0000_0100_0000_01B3);
-        }
+    for b in custom_words.bytes() {
+        key_hash ^= b as u64;
+        key_hash = key_hash.wrapping_mul(0x0000_0100_0000_01B3);
     }
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let key = (size, seed, key_hash);
@@ -101,7 +97,7 @@ pub fn generate_wordsearch_with_cached(
     p
 }
 
-pub fn generate_wordsearch_with(size: usize, seed: u64, custom_words: &[String]) -> WordSearchPuzzle {
+pub fn generate_wordsearch_with(size: usize, seed: u64, custom_words: &str) -> WordSearchPuzzle {
     let n = size.clamp(8, 14);
     let custom = parse_custom_words(custom_words, n);
     if !custom.is_empty() {

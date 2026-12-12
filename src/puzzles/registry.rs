@@ -121,7 +121,7 @@ pub trait PuzzleDef: Send + Sync {
     fn generate(&self, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc;
     /// Generate with optional user-supplied words (used by the word search).
     /// Default implementation ignores `custom_words`.
-    fn generate_with(&self, size: usize, difficulty: u8, seed: u64, custom_words: &[String]) -> PuzzleDoc {
+    fn generate_with(&self, size: usize, difficulty: u8, seed: u64, custom_words: &str) -> PuzzleDoc {
         let _ = custom_words;
         self.generate(size, difficulty, seed)
     }
@@ -557,7 +557,7 @@ impl PuzzleDef for WordSearchDef {
     fn generate(&self, size: usize, _difficulty: u8, seed: u64) -> PuzzleDoc {
         PuzzleDoc::WordSearch(wordsearch::generate_wordsearch_cached(size, seed))
     }
-    fn generate_with(&self, size: usize, difficulty: u8, seed: u64, custom_words: &[String]) -> PuzzleDoc {
+    fn generate_with(&self, size: usize, difficulty: u8, seed: u64, custom_words: &str) -> PuzzleDoc {
         PuzzleDoc::WordSearch(wordsearch::generate_wordsearch_with_cached(size, seed, custom_words))
     }
     fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
@@ -617,7 +617,7 @@ pub fn generate_with(
     size: usize,
     difficulty: u8,
     seed: u64,
-    custom_words: &[String],
+    custom_words: &str,
 ) -> PuzzleDoc {
     def_for(kind).generate_with(size, difficulty, seed, custom_words)
 }

@@ -116,13 +116,6 @@ pub fn show_puzzle_tab(
                 if !state.fixed_seed {
                     state.seed = next_random_seed(state.seed.wrapping_add(1));
                 }
-                let custom_words: Vec<String> = state
-                    .custom_words_text
-                    .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
-                    .map(str::trim)
-                    .filter(|w| !w.is_empty())
-                    .map(str::to_string)
-                    .collect();
                 let block = PuzzleBlock {
                     kind: state.kind,
                     show_header_text: true,
@@ -130,7 +123,7 @@ pub fn show_puzzle_tab(
                     difficulty: state.difficulty,
                     include_solution: state.include_solution,
                     print_rules: state.print_rules,
-                    custom_words,
+                    custom_words: state.custom_words_text.clone(),
                     hide_in_preview: false,
                     fixed_seed: state.fixed_seed,
                     seed: state.seed,

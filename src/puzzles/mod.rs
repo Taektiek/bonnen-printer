@@ -334,15 +334,14 @@ mod tests {
     fn test_wordsearch_custom_words_are_used() {
         use super::wordsearch::generate_wordsearch_with;
 
-        let custom = vec!["BONNETJE".to_string(), "printer".to_string(), "KOFFIE".to_string()];
-        let p = generate_wordsearch_with(12, 123_456, &custom);
+        let p = generate_wordsearch_with(12, 123_456, "BONNETJE, printer; KOFFIE");
         assert_eq!(p.words.len(), 3);
         assert!(p.words.contains(&"BONNETJE".to_string()));
         assert!(p.words.contains(&"PRINTER".to_string()), "words are uppercased");
         assert!(p.words.contains(&"KOFFIE".to_string()));
 
         // Empty custom list falls back to the default pool
-        let p2 = generate_wordsearch_with(12, 123_456, &[]);
+        let p2 = generate_wordsearch_with(12, 123_456, "");
         assert!(!p2.words.is_empty());
         assert!(p2.words.iter().all(|w| w.chars().all(|c| c.is_alphabetic())));
     }
