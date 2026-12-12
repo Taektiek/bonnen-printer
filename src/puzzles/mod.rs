@@ -1,6 +1,7 @@
 pub mod grid;
 pub mod hitori;
 pub mod nonogram;
+pub mod nurikabe;
 pub mod registry;
 pub mod rng;
 pub mod sudoku;
@@ -164,6 +165,23 @@ mod tests {
         };
         assert!(image::load_from_memory(&png).is_ok());
         let _ = render_hitori_png(&p, true, 12);
+    }
+
+    #[test]
+    fn test_nurikabe_is_valid_and_renders() {
+        use super::nurikabe::{generate_nurikabe, render_nurikabe_png, validate_nurikabe};
+        use super::registry::{self, PuzzleKind, PuzzleRender};
+
+        let p = generate_nurikabe(8, 555_001);
+        assert!(validate_nurikabe(&p), "generated nurikabe must satisfy all rules");
+
+        let doc = registry::generate(PuzzleKind::Nurikabe, 8, 0, 555_001);
+        let render = registry::render(PuzzleKind::Nurikabe, &doc, false);
+        let PuzzleRender::Bitmap { png, .. } = render else {
+            panic!("nurikabe must render as bitmap")
+        };
+        assert!(image::load_from_memory(&png).is_ok());
+        let _ = render_nurikabe_png(&p, true, 12);
     }
 
     #[test]

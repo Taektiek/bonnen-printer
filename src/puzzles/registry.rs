@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::hitori::{self, HitoriPuzzle};
 use super::nonogram::{self, NonogramPuzzle};
+use super::nurikabe::{self, NurikabePuzzle};
 use super::suguru::{self, SuguruDifficulty, SuguruPuzzle};
 use super::sudoku::{self, SudokuDifficulty, SudokuPuzzle};
 
@@ -20,6 +21,7 @@ pub enum PuzzleKind {
     Suguru,
     Nonogram,
     Hitori,
+    Nurikabe,
 }
 
 impl PuzzleKind {
@@ -28,6 +30,7 @@ impl PuzzleKind {
         PuzzleKind::Suguru,
         PuzzleKind::Nonogram,
         PuzzleKind::Hitori,
+        PuzzleKind::Nurikabe,
     ];
 
     pub fn label(self) -> &'static str {
@@ -36,6 +39,7 @@ impl PuzzleKind {
             Self::Suguru => "Suguru",
             Self::Nonogram => "Nonogram",
             Self::Hitori => "Hitori",
+            Self::Nurikabe => "Nurikabe",
         }
     }
 
@@ -45,6 +49,7 @@ impl PuzzleKind {
             Self::Sudoku | Self::Suguru => "Raster",
             Self::Nonogram => "Afbeelding",
             Self::Hitori => "Getallen",
+            Self::Nurikabe => "Schaduw",
         }
     }
 
@@ -55,6 +60,7 @@ impl PuzzleKind {
             Self::Suguru => "Groepen met 1–5, geen gelijke buren",
             Self::Nonogram => "Vul cellen op basis van rij/kolom-cijfers",
             Self::Hitori => "Streep dubbelen weg per rij en kolom",
+            Self::Nurikabe => "Eilanden met grootte-cijfers in een zee",
         }
     }
 }
@@ -65,6 +71,7 @@ pub enum PuzzleDoc {
     Suguru(SuguruPuzzle),
     Nonogram(NonogramPuzzle),
     Hitori(HitoriPuzzle),
+    Nurikabe(NurikabePuzzle),
 }
 
 /// How a puzzle is emitted to the printer.
@@ -351,12 +358,70 @@ impl PuzzleDef for HitoriDef {
     }
 }
 
+pub struct NurikabeDef;
+impl PuzzleDef for NurikabeDef {
+    fn kind(&self) -> PuzzleKind {
+        PuzzleKind::Nurikabe
+    }
+    fn label(&self) -> &'static str {
+        "Nurikabe"
+    }
+    fn category(&self) -> &'static str {
+        "Schaduw"
+    }
+    fn blurb(&self) -> &'static str {
+        PuzzleKind::Nurikabe.blurb()
+    }
+    fn sizes(&self) -> &'static [usize] {
+        &[7, 8, 9, 10]
+    }
+    fn difficulties(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn generate(&self, size: usize, _difficulty: u8, seed: u64) -> PuzzleDoc {
+        PuzzleDoc::Nurikabe(nurikabe::generate_nurikabe_cached(size, seed))
+    }
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
+        if let PuzzleDoc::Nurikabe(p) = doc {
+            PuzzleMeta {
+                subtitle: format!("{0}x{0} | #{1}", p.size, p.seed % 1_000_000),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+        if let PuzzleDoc::Nurikabe(p) = doc {
+            let cell_px = (200 / p.size as u32).clamp(18, 26);
+            let png = nurikabe::render_nurikabe_png(p, show_solution, cell_px);
+            let sol_cell = (140 / p.size as u32).clamp(12, 18);
+            let solution = if show_solution {
+                None
+            } else {
+                Some((nurikabe::render_nurikabe_png(p, true, sol_cell), 150))
+            };
+            PuzzleRender::Bitmap {
+                png,
+                width_dots: 210,
+                solution,
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn preview_png(&self) -> Vec<u8> {
+        let p = nurikabe::generate_nurikabe_cached(8, 424_242);
+        nurikabe::render_nurikabe_png(&p, true, 10)
+    }
+}
+
 /// All registered puzzles, in picker order.
 pub static DEFS: &[&dyn PuzzleDef] = &[
     &SudokuDef as &dyn PuzzleDef,
     &SuguruDef as &dyn PuzzleDef,
     &NonogramDef as &dyn PuzzleDef,
     &HitoriDef as &dyn PuzzleDef,
+    &NurikabeDef as &dyn PuzzleDef,
 ];
 
 pub fn def_for(kind: PuzzleKind) -> &'static dyn PuzzleDef {
