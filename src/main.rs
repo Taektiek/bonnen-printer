@@ -47,6 +47,13 @@ fn main() -> eframe::Result<()> {
                 startup.hide_tools = true;
                 i += 1;
             }
+            "--workspace" if i + 1 < args.len() => {
+                startup.initial_workspace = Some(match args[i + 1].as_str() {
+                    "puzzles" | "puzzels" => crate::ui::app::Workspace::Puzzles,
+                    _ => crate::ui::app::Workspace::Editor,
+                });
+                i += 2;
+            }
             "--screenshot" if i + 1 < args.len() => {
                 startup.screenshot_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;

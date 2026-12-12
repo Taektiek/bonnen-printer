@@ -107,6 +107,21 @@ fn puzzle_card(
     response.clicked()
 }
 
+/// Render just the preview thumbnail of one puzzle (used for the "selected"
+/// preview outside the picker grid).
+pub fn puzzle_thumb(
+    ui: &mut egui::Ui,
+    thumbs: &mut ThumbCache,
+    kind: PuzzleKind,
+    size: f32,
+) {
+    let tex = ensure_thumb(&ui.ctx().clone(), thumbs, kind);
+    ui.add(
+        egui::Image::new(egui::load::SizedTexture::new(tex.id(), egui::vec2(size, size)))
+            .rounding(6.0),
+    );
+}
+
 /// Render the visual picker grid, grouped by category. Returns true when the
 /// selection changed. `max_cols` caps the column count; the actual count is
 /// derived from the available width so cards never overflow the panel.

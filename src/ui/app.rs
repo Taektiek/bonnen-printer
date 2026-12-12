@@ -49,6 +49,7 @@ pub struct StartupOptions {
     pub initial_tab: Option<RightTab>,
     pub initial_block: Option<usize>,
     pub hide_tools: bool,
+    pub initial_workspace: Option<Workspace>,
     pub screenshot_path: Option<std::path::PathBuf>,
 }
 
@@ -132,7 +133,7 @@ impl BonnenPrinterApp {
             inspector_tab: InspectorTab::default(),
             inspector_cache: InspectorCache::default(),
             right_tab: startup.initial_tab.unwrap_or(RightTab::Printer),
-            workspace: Workspace::Editor,
+            workspace: startup.initial_workspace.unwrap_or(Workspace::Editor),
             puzzle_tab: Default::default(),
             puzzle_thumbs: Default::default(),
             settings_open: false,
