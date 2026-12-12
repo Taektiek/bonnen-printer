@@ -184,7 +184,7 @@ impl PuzzleDef for SudokuDef {
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = sudoku::generate_sudoku_cached(SudokuDifficulty::Medium, 424_242);
-        sudoku::render_sudoku_png(&p.puzzle, 9)
+        sudoku::render_sudoku_png(&p.puzzle, 13)
     }
 }
 
@@ -248,7 +248,7 @@ impl PuzzleDef for SuguruDef {
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = suguru::generate_suguru_cached(6, SuguruDifficulty::Medium, 424_242);
-        suguru::render_suguru_png(&p, false, 10)
+        suguru::render_suguru_png(&p, false, 13)
     }
 }
 
@@ -311,7 +311,7 @@ impl PuzzleDef for NonogramDef {
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = nonogram::generate_nonogram_cached(8, 424_242);
-        nonogram::render_nonogram_png(&p, false, 8)
+        nonogram::render_nonogram_png(&p, false, 12)
     }
 }
 
@@ -368,7 +368,7 @@ impl PuzzleDef for HitoriDef {
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = hitori::generate_hitori_cached(8, 424_242);
-        hitori::render_hitori_png(&p, false, 10)
+        hitori::render_hitori_png(&p, false, 13)
     }
 }
 
@@ -425,7 +425,7 @@ impl PuzzleDef for NurikabeDef {
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = nurikabe::generate_nurikabe_cached(8, 424_242);
-        nurikabe::render_nurikabe_png(&p, true, 10)
+        nurikabe::render_nurikabe_png(&p, true, 13)
     }
 }
 
@@ -482,7 +482,7 @@ impl PuzzleDef for ShikakuDef {
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = shikaku::generate_shikaku_cached(8, 424_242);
-        shikaku::render_shikaku_png(&p, true, 10)
+        shikaku::render_shikaku_png(&p, true, 13)
     }
 }
 
@@ -529,7 +529,7 @@ impl PuzzleDef for WordSearchDef {
     }
     fn preview_png(&self) -> Vec<u8> {
         let p = wordsearch::generate_wordsearch_cached(10, 424_242);
-        wordsearch::render_wordsearch_png(&p, 9)
+        wordsearch::render_wordsearch_png(&p, 11)
     }
 }
 

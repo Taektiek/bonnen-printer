@@ -1109,7 +1109,7 @@ fn edit_puzzle_block(
     let mut changed = false;
 
     ui.label(egui::RichText::new("Kies een puzzel:").strong());
-    if crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 3) {
+    if crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 2) {
         pb.size = 0; // reset to the new puzzle's default size
         if !pb.fixed_seed {
             pb.regenerate();

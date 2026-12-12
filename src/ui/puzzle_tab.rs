@@ -52,7 +52,7 @@ pub fn show_puzzle_tab(
             ui.add_space(8.0);
 
             // Visual picker
-            if puzzle_picker_grid(ui, thumbs, &mut state.kind, 4) {
+            if puzzle_picker_grid(ui, thumbs, &mut state.kind, 5) {
                 state.size = 0;
             }
 
