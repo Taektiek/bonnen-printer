@@ -6,6 +6,7 @@ pub mod inspector;
 pub mod preview;
 pub mod printer_panel;
 pub mod puzzle_picker;
+pub mod puzzle_tab;
 pub mod settings_window;
 pub mod symbol_picker;
 pub mod theme;

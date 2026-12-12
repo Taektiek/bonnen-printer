@@ -34,6 +34,14 @@ pub enum RightTab {
     Inspector,
 }
 
+/// Top-level workspace: the WYSIWYG document editor or the one-click Puzzels tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Workspace {
+    #[default]
+    Editor,
+    Puzzles,
+}
+
 /// Optional CLI launch parameters (e.g. automated clean window screenshots for docs).
 #[derive(Debug, Clone, Default)]
 pub struct StartupOptions {
@@ -59,6 +67,8 @@ pub struct BonnenPrinterApp {
     pub inspector_tab: InspectorTab,
     inspector_cache: InspectorCache,
     right_tab: RightTab,
+    workspace: Workspace,
+    puzzle_tab: crate::ui::puzzle_tab::PuzzleTabState,
     settings_open: bool,
     pub status_message: String,
     puzzle_thumbs: crate::ui::puzzle_picker::ThumbCache,
@@ -122,6 +132,8 @@ impl BonnenPrinterApp {
             inspector_tab: InspectorTab::default(),
             inspector_cache: InspectorCache::default(),
             right_tab: startup.initial_tab.unwrap_or(RightTab::Printer),
+            workspace: Workspace::Editor,
+            puzzle_tab: Default::default(),
             puzzle_thumbs: Default::default(),
             settings_open: false,
             status_message: "Gereed — verbonden met Virtuele SP300 (testmodus).".into(),
@@ -361,6 +373,9 @@ impl eframe::App for BonnenPrinterApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(egui::RichText::new("Bonnen-printer").heading().strong());
                     ui.separator();
+                    ui.selectable_value(&mut self.workspace, Workspace::Editor, "Editor");
+                    ui.selectable_value(&mut self.workspace, Workspace::Puzzles, "Puzzels");
+                    ui.separator();
 
                     ui.menu_button("Bestand ▾", |ui| {
                         if ui.button("Nieuw (Ctrl+N)").clicked() {
@@ -532,7 +547,8 @@ impl eframe::App for BonnenPrinterApp {
                 });
             });
 
-        // Left panel: Block editor
+        // Left panel: Block editor (Editor workspace only)
+        if self.workspace == Workspace::Editor {
         egui::SidePanel::left("block_editor_panel")
             .default_width(430.0)
             .min_width(340.0)
@@ -558,9 +574,10 @@ impl eframe::App for BonnenPrinterApp {
                     self.symbol_picker_target = Some(target);
                 }
             });
+        }
 
         // Right panel: Optional collapsible tools drawer (Printer / Eigen Tekens / Inspector)
-        if self.ui_prefs.show_tools_panel {
+        if self.ui_prefs.show_tools_panel && self.workspace == Workspace::Editor {
             egui::SidePanel::right("tools_panel")
                 .default_width(360.0)
                 .min_width(300.0)
@@ -631,13 +648,25 @@ impl eframe::App for BonnenPrinterApp {
                 });
         }
 
-        // Center panel: Authentic dot-matrix WYSIWYG paper preview
+        // Center panel: WYSIWYG paper preview (Editor) or one-click Puzzels tab
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(12)),
             )
-            .show(ctx, |ui| {
-                self.preview.show(ui, &self.compiled, is_updating);
+            .show(ctx, |ui| match self.workspace {
+                Workspace::Editor => {
+                    self.preview.show(ui, &self.compiled, is_updating);
+                }
+                Workspace::Puzzles => {
+                    crate::ui::puzzle_tab::show_puzzle_tab(
+                        ui,
+                        &mut self.puzzle_tab,
+                        &mut self.puzzle_thumbs,
+                        &self.profile,
+                        &mut self.printer_state,
+                        &mut self.status_message,
+                    );
+                }
             });
 
         // Modal windows
