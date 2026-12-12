@@ -2,5 +2,8 @@ pub mod app;
 pub mod block_editor;
 pub mod custom_char_editor;
 pub mod file_dialog;
+pub mod inspector;
 pub mod preview;
+pub mod printer_panel;
+pub mod settings_window;
 pub mod symbol_picker;

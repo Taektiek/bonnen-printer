@@ -2,6 +2,7 @@ pub mod compiler;
 pub mod model;
 pub mod profile;
 pub mod rules;
+pub mod templates;
 
 #[cfg(test)]
 mod tests {
@@ -79,5 +80,19 @@ mod tests {
         profile.has_auto_cutter = true;
         let compiled2 = compile_document(&doc, &profile);
         assert!(compiled2.commands.contains(&Sp300Command::AutoCut { partial: true }));
+    }
+
+    #[test]
+    fn test_all_templates_compile_and_simulate() {
+        use super::templates::{template_banner, template_kassabon, template_stijltest};
+        use crate::simulator::canvas::simulate_commands;
+
+        let profile = PrinterProfile::default();
+        for doc in [template_kassabon(), template_stijltest(), template_banner()] {
+            let compiled = compile_document(&doc, &profile);
+            assert!(!compiled.bytes.is_empty());
+            let paper = simulate_commands(&compiled.commands, &profile);
+            assert!(paper.ink.iter().any(|&v| v > 0));
+        }
     }
 }

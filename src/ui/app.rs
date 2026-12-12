@@ -3,14 +3,26 @@ use eframe::egui;
 use crate::document::compiler::{CompiledDocument, compile_document};
 use crate::document::model::{Document, DocumentBlock, ImageBlock, TextAlign, TextBlock, TextStyle};
 use crate::document::profile::PrinterProfile;
-use crate::transport::PrinterTransport;
-use crate::transport::mock::MockTransport;
+use crate::document::templates::{
+    demo_test_image_block, template_banner, template_kassabon, template_stijltest,
+};
 
 use super::block_editor::show_block_editor;
 use super::custom_char_editor::{CustomCharEditorState, show_custom_char_editor};
 use super::file_dialog::{pick_open_file, pick_save_file};
+use super::inspector::{InspectorTab, show_inspector_panel};
 use super::preview::PreviewState;
+use super::printer_panel::{PrinterPanelState, show_printer_panel};
+use super::settings_window::show_settings_window;
 use super::symbol_picker::show_symbol_picker_window;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum RightTab {
+    #[default]
+    Printer,
+    CustomChars,
+    Inspector,
+}
 
 pub struct BonnenPrinterApp {
     pub doc: Document,
@@ -20,13 +32,16 @@ pub struct BonnenPrinterApp {
     pub preview: PreviewState,
     pub custom_char_state: CustomCharEditorState,
     pub symbol_picker_target: Option<usize>,
-    pub mock_transport: MockTransport,
+    pub printer_state: PrinterPanelState,
+    pub inspector_tab: InspectorTab,
+    right_tab: RightTab,
+    settings_open: bool,
     pub status_message: String,
 }
 
 impl BonnenPrinterApp {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
-        let doc = Document::default();
+        let doc = template_kassabon();
         let profile = PrinterProfile::default();
         let compiled = compile_document(&doc, &profile);
         Self {
@@ -37,7 +52,10 @@ impl BonnenPrinterApp {
             preview: PreviewState::default(),
             custom_char_state: CustomCharEditorState::default(),
             symbol_picker_target: None,
-            mock_transport: MockTransport::default(),
+            printer_state: PrinterPanelState::default(),
+            inspector_tab: InspectorTab::default(),
+            right_tab: RightTab::Printer,
+            settings_open: false,
             status_message: "Gereed — verbonden met Virtuele SP300 (testmodus).".into(),
         }
     }
@@ -45,6 +63,17 @@ impl BonnenPrinterApp {
     pub fn recompile(&mut self) {
         self.compiled = compile_document(&self.doc, &self.profile);
         self.preview.mark_dirty();
+    }
+
+    fn load_template(&mut self, doc: Document, name: &str) {
+        self.doc = doc;
+        self.selected_block = if self.doc.blocks.is_empty() {
+            None
+        } else {
+            Some(0)
+        };
+        self.recompile();
+        self.status_message = format!("Sjabloon '{name}' geladen.");
     }
 
     fn handle_add_image(&mut self) {
@@ -75,23 +104,37 @@ impl BonnenPrinterApp {
             }
         }
     }
+
+    fn handle_export_raw(&mut self) {
+        if let Some(path) = pick_save_file("Ruwe SP300-bytes exporteren", "bon.prn") {
+            match std::fs::write(&path, &self.compiled.bytes) {
+                Ok(()) => {
+                    self.status_message = format!(
+                        "Geëxporteerd: {} ({} bytes)",
+                        path.display(),
+                        self.compiled.bytes.len()
+                    );
+                }
+                Err(e) => {
+                    self.status_message = format!("Exporteren mislukt: {e}");
+                }
+            }
+        }
+    }
 }
 
 impl eframe::App for BonnenPrinterApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.preview.ensure_updated(ctx, &self.compiled, &self.profile);
 
-        // Top menu bar
+        // Top menu bar (Dutch)
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 ui.label(egui::RichText::new("🖨 Bonnen-printer (Star SP300)").strong());
                 ui.separator();
 
                 if ui.button("📄 Nieuw").clicked() {
-                    self.doc = Document::default();
-                    self.selected_block = Some(0);
-                    self.recompile();
-                    self.status_message = "Nieuw document aangemaakt.".into();
+                    self.load_template(Document::default(), "Leeg document");
                 }
                 if ui.button("📂 Openen").clicked() {
                     if let Some(path) =
@@ -109,8 +152,7 @@ impl eframe::App for BonnenPrinterApp {
                                     Some(0)
                                 };
                                 self.recompile();
-                                self.status_message =
-                                    format!("Geopend: {}", path.display());
+                                self.status_message = format!("Geopend: {}", path.display());
                             }
                             Err(e) => {
                                 self.status_message = format!("Openen mislukt: {e}");
@@ -127,8 +169,7 @@ impl eframe::App for BonnenPrinterApp {
                             .and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string()))
                         {
                             Ok(()) => {
-                                self.status_message =
-                                    format!("Opgeslagen: {}", path.display());
+                                self.status_message = format!("Opgeslagen: {}", path.display());
                             }
                             Err(e) => {
                                 self.status_message = format!("Opslaan mislukt: {e}");
@@ -137,24 +178,49 @@ impl eframe::App for BonnenPrinterApp {
                     }
                 }
 
+                ui.menu_button("📋 Sjablonen", |ui| {
+                    if ui.button("Kassabon (voorbeeld)").clicked() {
+                        self.load_template(template_kassabon(), "Kassabon");
+                        ui.close_menu();
+                    }
+                    if ui.button("SP300 Stijltest (alle stijlen + afbeelding)").clicked() {
+                        self.load_template(template_stijltest(), "SP300 Stijltest");
+                        ui.close_menu();
+                    }
+                    if ui.button("Melding / Banner").clicked() {
+                        self.load_template(template_banner(), "Melding / Banner");
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("+ Voorbeeldafbeelding invoegen").clicked() {
+                        self.doc
+                            .blocks
+                            .push(DocumentBlock::Image(demo_test_image_block()));
+                        self.selected_block = Some(self.doc.blocks.len() - 1);
+                        self.recompile();
+                        self.status_message = "Voorbeeldafbeelding ingevoegd.".into();
+                        ui.close_menu();
+                    }
+                });
+
+                if ui.button("⚙ Printerinstellingen").clicked() {
+                    self.settings_open = true;
+                }
+
                 ui.separator();
 
                 if ui
                     .button(egui::RichText::new("🖨 Afdrukken").strong())
                     .clicked()
                 {
-                    match self.mock_transport.send(&self.compiled.bytes) {
-                        Ok(()) => {
-                            self.status_message = format!(
-                                "Verzonden ({} bytes) naar {}.",
-                                self.compiled.bytes.len(),
-                                self.mock_transport.name()
-                            );
-                        }
-                        Err(e) => {
-                            self.status_message = format!("Afdrukfout: {e}");
-                        }
+                    match self.printer_state.send_bytes(&self.compiled.bytes) {
+                        Ok(msg) => self.status_message = msg,
+                        Err(e) => self.status_message = format!("Afdrukfout: {e}"),
                     }
+                }
+
+                if ui.button("📤 Exporteer .prn").clicked() {
+                    self.handle_export_raw();
                 }
             });
         });
@@ -165,7 +231,8 @@ impl eframe::App for BonnenPrinterApp {
                 ui.label(&self.status_message);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.weak(format!(
-                        "{} blokken | {} commando's | {} bytes",
+                        "{} | {} blokken | {} commando's | {} bytes",
+                        self.profile.codepage.label_nl(),
                         self.doc.blocks.len(),
                         self.compiled.commands.len(),
                         self.compiled.bytes.len()
@@ -176,8 +243,8 @@ impl eframe::App for BonnenPrinterApp {
 
         // Left panel: Block editor
         egui::SidePanel::left("block_editor_panel")
-            .default_width(380.0)
-            .min_width(300.0)
+            .default_width(390.0)
+            .min_width(310.0)
             .show(ctx, |ui| {
                 let events = show_block_editor(
                     ui,
@@ -196,35 +263,72 @@ impl eframe::App for BonnenPrinterApp {
                 }
             });
 
-        // Right panel: Custom character editor (more tabs added in Phase 8)
+        // Right panel: Tabbed tools (Printer & Status / Eigen Tekens / Inspector)
         egui::SidePanel::right("tools_panel")
-            .default_width(340.0)
-            .min_width(280.0)
+            .default_width(350.0)
+            .min_width(290.0)
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let ev = show_custom_char_editor(
-                        ui,
-                        &mut self.doc.custom_chars,
-                        &mut self.custom_char_state,
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.right_tab, RightTab::Printer, "🖨 Printer");
+                    ui.selectable_value(
+                        &mut self.right_tab,
+                        RightTab::CustomChars,
+                        "✏ Eigen Tekens",
                     );
-                    if ev.changed {
-                        self.recompile();
-                    }
-                    if let Some(code) = ev.insert_char_code {
-                        self.doc.blocks.push(DocumentBlock::Text(TextBlock {
-                            text: (code as char).to_string().repeat(5),
-                            align: TextAlign::Center,
-                            style: TextStyle {
-                                use_custom_charset: true,
-                                double_width: true,
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }));
-                        self.selected_block = Some(self.doc.blocks.len() - 1);
-                        self.recompile();
-                    }
+                    ui.selectable_value(
+                        &mut self.right_tab,
+                        RightTab::Inspector,
+                        "🔍 Inspector",
+                    );
                 });
+                ui.separator();
+
+                match self.right_tab {
+                    RightTab::Printer => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("printer_panel_scroll")
+                            .show(ui, |ui| {
+                                show_printer_panel(ui, &mut self.printer_state, &self.profile);
+                            });
+                    }
+                    RightTab::CustomChars => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("custom_chars_scroll")
+                            .show(ui, |ui| {
+                                let ev = show_custom_char_editor(
+                                    ui,
+                                    &mut self.doc.custom_chars,
+                                    &mut self.custom_char_state,
+                                );
+                                if ev.changed {
+                                    self.recompile();
+                                }
+                                if let Some(code) = ev.insert_char_code {
+                                    self.doc.blocks.push(DocumentBlock::Text(TextBlock {
+                                        text: (code as char).to_string().repeat(5),
+                                        align: TextAlign::Center,
+                                        style: TextStyle {
+                                            use_custom_charset: true,
+                                            double_width: true,
+                                            ..Default::default()
+                                        },
+                                        ..Default::default()
+                                    }));
+                                    self.selected_block = Some(self.doc.blocks.len() - 1);
+                                    self.recompile();
+                                }
+                            });
+                    }
+                    RightTab::Inspector => {
+                        if show_inspector_panel(
+                            ui,
+                            &self.compiled.bytes,
+                            &mut self.inspector_tab,
+                        ) {
+                            self.handle_export_raw();
+                        }
+                    }
+                }
             });
 
         // Center panel: Authentic dot-matrix WYSIWYG paper preview
@@ -232,7 +336,11 @@ impl eframe::App for BonnenPrinterApp {
             self.preview.show(ui, &self.compiled);
         });
 
-        // Symbol picker popup
+        // Modal windows
+        if show_settings_window(ctx, &mut self.settings_open, &mut self.profile) {
+            self.recompile();
+        }
+
         if let Some((block_idx, ch)) = show_symbol_picker_window(
             ctx,
             &mut self.symbol_picker_target,
