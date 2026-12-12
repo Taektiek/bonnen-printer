@@ -40,7 +40,8 @@ pub struct BonnenPrinterApp {
 }
 
 impl BonnenPrinterApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        install_system_fallback_fonts(&cc.egui_ctx);
         let doc = template_kassabon();
         let profile = PrinterProfile::default();
         let compiled = compile_document(&doc, &profile);
@@ -130,13 +131,13 @@ impl eframe::App for BonnenPrinterApp {
         // Top menu bar (Dutch)
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
-                ui.label(egui::RichText::new("🖨 Bonnen-printer (Star SP300)").strong());
+                ui.label(egui::RichText::new("Bonnen-printer (Star SP300)").strong());
                 ui.separator();
 
-                if ui.button("📄 Nieuw").clicked() {
+                if ui.button("Nieuw").clicked() {
                     self.load_template(Document::default(), "Leeg document");
                 }
-                if ui.button("📂 Openen").clicked() {
+                if ui.button("Openen").clicked() {
                     if let Some(path) =
                         pick_open_file("Document openen", "Bonnen-document", &["json"])
                     {
@@ -160,7 +161,7 @@ impl eframe::App for BonnenPrinterApp {
                         }
                     }
                 }
-                if ui.button("💾 Opslaan").clicked() {
+                if ui.button("Opslaan").clicked() {
                     if let Some(path) = pick_save_file("Document opslaan", "bon.bon.json") {
                         match self
                             .doc
@@ -178,7 +179,7 @@ impl eframe::App for BonnenPrinterApp {
                     }
                 }
 
-                ui.menu_button("📋 Sjablonen", |ui| {
+                ui.menu_button("Sjablonen", |ui| {
                     if ui.button("Kassabon (voorbeeld)").clicked() {
                         self.load_template(template_kassabon(), "Kassabon");
                         ui.close_menu();
@@ -203,14 +204,14 @@ impl eframe::App for BonnenPrinterApp {
                     }
                 });
 
-                if ui.button("⚙ Printerinstellingen").clicked() {
+                if ui.button("Printerinstellingen").clicked() {
                     self.settings_open = true;
                 }
 
                 ui.separator();
 
                 if ui
-                    .button(egui::RichText::new("🖨 Afdrukken").strong())
+                    .button(egui::RichText::new("Afdrukken").strong())
                     .clicked()
                 {
                     match self.printer_state.send_bytes(&self.compiled.bytes) {
@@ -219,7 +220,7 @@ impl eframe::App for BonnenPrinterApp {
                     }
                 }
 
-                if ui.button("📤 Exporteer .prn").clicked() {
+                if ui.button("Exporteer .prn").clicked() {
                     self.handle_export_raw();
                 }
             });
@@ -269,17 +270,13 @@ impl eframe::App for BonnenPrinterApp {
             .min_width(290.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.right_tab, RightTab::Printer, "🖨 Printer");
+                    ui.selectable_value(&mut self.right_tab, RightTab::Printer, "Printer");
                     ui.selectable_value(
                         &mut self.right_tab,
                         RightTab::CustomChars,
-                        "✏ Eigen Tekens",
+                        "Eigen Tekens",
                     );
-                    ui.selectable_value(
-                        &mut self.right_tab,
-                        RightTab::Inspector,
-                        "🔍 Inspector",
-                    );
+                    ui.selectable_value(&mut self.right_tab, RightTab::Inspector, "Inspector");
                 });
                 ui.separator();
 
@@ -353,4 +350,52 @@ impl eframe::App for BonnenPrinterApp {
             }
         }
     }
+}
+
+/// Register system Unicode fallback fonts (DejaVu Sans / Mono) so arrows, box-drawing,
+/// and special symbols never render as tofu squares (`□`).
+fn install_system_fallback_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
+    let proportional_candidates = [
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    ];
+    for path in proportional_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts.font_data.insert(
+                "system_dejavu_sans".into(),
+                egui::FontData::from_owned(bytes).into(),
+            );
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .push("system_dejavu_sans".into());
+            break;
+        }
+    }
+
+    let mono_candidates = [
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+    ];
+    for path in mono_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts.font_data.insert(
+                "system_dejavu_mono".into(),
+                egui::FontData::from_owned(bytes).into(),
+            );
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .push("system_dejavu_mono".into());
+            break;
+        }
+    }
+
+    ctx.set_fonts(fonts);
 }

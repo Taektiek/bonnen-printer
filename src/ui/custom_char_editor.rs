@@ -235,7 +235,7 @@ pub fn show_custom_char_editor(
         {
             events.insert_char_code = Some(glyph.code);
         }
-        if ui.button("🗑 Verwijderen").clicked() {
+        if ui.button("Verwijderen").clicked() {
             delete_selected = true;
         }
     });

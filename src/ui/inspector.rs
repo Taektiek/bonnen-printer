@@ -21,7 +21,7 @@ pub fn show_inspector_panel(
         ui.heading("Inspector");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .small_button("💾 Exporteer .prn")
+                .small_button("Exporteer .prn")
                 .on_hover_text("Ruwe SP300-bytes opslaan als .prn/.bin bestand")
                 .clicked()
             {

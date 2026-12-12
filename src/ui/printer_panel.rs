@@ -167,7 +167,11 @@ pub fn show_printer_panel(
                     !connected,
                     egui::TextEdit::singleline(&mut state.serial_config.port).desired_width(130.0),
                 );
-                if ui.small_button("🔄").on_hover_text("Poorten zoeken").clicked() {
+                if ui
+                    .small_button("Zoeken")
+                    .on_hover_text("Seriële poorten zoeken")
+                    .clicked()
+                {
                     state.available_ports = list_serial_ports();
                     if let Some(first) = state.available_ports.first() {
                         if !connected {
@@ -240,7 +244,7 @@ pub fn show_printer_panel(
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if !connected {
-                    if ui.button("🔌 Verbinden").clicked() {
+                    if ui.button("Verbinden").clicked() {
                         match SerialTransport::open(state.serial_config.clone()) {
                             Ok(ser) => {
                                 state.last_feedback = format!("Verbonden met {}", ser.name());
@@ -252,7 +256,7 @@ pub fn show_printer_panel(
                         }
                     }
                 } else {
-                    if ui.button("⛔ Verbreken").clicked() {
+                    if ui.button("Verbreken").clicked() {
                         state.serial_transport = None;
                         state.last_feedback = "Seriële verbinding verbroken.".into();
                     }
@@ -270,16 +274,16 @@ pub fn show_printer_panel(
         if ui.button("↓ 1 regel").clicked() {
             state.send_single_command(Sp300Command::LineFeed, "1 regel doorvoeren");
         }
-        if ui.button("🔔 Pieptoon").clicked() {
+        if ui.button("Pieptoon").clicked() {
             state.send_single_command(Sp300Command::SoundBuzzer, "Zoemer (<RS>)");
         }
-        if ui.button("↺ Initialiseren").clicked() {
+        if ui.button("Initialiseren").clicked() {
             state.send_single_command(Sp300Command::Initialize, "Initialiseren (ESC @)");
         }
-        if ui.button("🧹 Buffer wissen").clicked() {
+        if ui.button("Buffer wissen").clicked() {
             state.send_single_command(Sp300Command::CancelAndInit, "Buffer wissen (<CAN>)");
         }
-        if profile.has_auto_cutter && ui.button("✂ Snijden").clicked() {
+        if profile.has_auto_cutter && ui.button("Snijden").clicked() {
             state.send_single_command(
                 Sp300Command::AutoCut { partial: true },
                 "Auto-cutter (ESC d 1)",
@@ -301,7 +305,7 @@ pub fn show_printer_panel(
     // Live <ENQ> Status monitor
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Printerstatus (<ENQ>)").strong());
-        if ui.small_button("🔄 Peilen").clicked() {
+        if ui.small_button("Peilen").clicked() {
             state.poll_status();
         }
     });

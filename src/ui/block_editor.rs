@@ -135,10 +135,10 @@ pub fn show_block_editor(
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("✕").on_hover_text("Verwijderen").clicked() {
+                            if ui.small_button("×").on_hover_text("Verwijderen").clicked() {
                                 delete_idx = Some(idx);
                             }
-                            if ui.small_button("⧉").on_hover_text("Dupliceren").clicked() {
+                            if ui.small_button("Kopie").on_hover_text("Dupliceren").clicked() {
                                 duplicate_idx = Some(idx);
                             }
                             if ui
