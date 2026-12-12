@@ -1,0 +1,230 @@
+use serde::{Deserialize, Serialize};
+
+use super::profile::LineSpacing;
+use crate::protocol::commands::FontKind;
+
+pub const DOCUMENT_SCHEMA_VERSION: u32 = 1;
+
+/// Horizontal alignment for text and images.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+impl TextAlign {
+    pub fn label_nl(self) -> &'static str {
+        match self {
+            Self::Left => "Links",
+            Self::Center => "Gecentreerd",
+            Self::Right => "Rechts",
+        }
+    }
+}
+
+/// Character-level style flags supported by the Star SP300.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct TextStyle {
+    pub double_width: bool,
+    pub double_height: bool,
+    pub emphasized: bool,
+    pub underline: bool,
+    pub upperline: bool,
+    pub highlighted: bool,
+    pub use_custom_charset: bool,
+}
+
+/// A styled text block (supports multi-line text with line-level font & inversion).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextBlock {
+    pub text: String,
+    pub font: FontKind,
+    /// Inverted (upside-down) printing `<SI>` — valid only at start of line.
+    pub inverted: bool,
+    pub align: TextAlign,
+    pub style: TextStyle,
+}
+
+impl Default for TextBlock {
+    fn default() -> Self {
+        Self {
+            text: "Nieuwe tekst".into(),
+            font: FontKind::Font7x9HalfDot,
+            inverted: false,
+            align: TextAlign::Left,
+            style: TextStyle::default(),
+        }
+    }
+}
+
+/// Horizontal divider line styles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum DividerStyle {
+    #[default]
+    Dashed,
+    Double,
+    Stars,
+    Dots,
+    SolidLine,
+    BlockBar,
+}
+
+impl DividerStyle {
+    pub const ALL: [DividerStyle; 6] = [
+        Self::Dashed,
+        Self::Double,
+        Self::Stars,
+        Self::Dots,
+        Self::SolidLine,
+        Self::BlockBar,
+    ];
+
+    pub fn label_nl(self) -> &'static str {
+        match self {
+            Self::Dashed => "Streepjes (---)",
+            Self::Double => "Dubbele lijn (===)",
+            Self::Stars => "Sterretjes (***)",
+            Self::Dots => "Stippen (...)",
+            Self::SolidLine => "Doorlopende lijn (───)",
+            Self::BlockBar => "Blokbalk (■■■)",
+        }
+    }
+
+    pub fn glyph_char(self) -> char {
+        match self {
+            Self::Dashed => '-',
+            Self::Double => '=',
+            Self::Stars => '*',
+            Self::Dots => '.',
+            Self::SolidLine => '─',
+            Self::BlockBar => '■',
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DividerBlock {
+    pub style: DividerStyle,
+    pub emphasized: bool,
+}
+
+impl Default for DividerBlock {
+    fn default() -> Self {
+        Self {
+            style: DividerStyle::Dashed,
+            emphasized: false,
+        }
+    }
+}
+
+/// Two-column key/value row (e.g. receipt item + price, left-aligned and right-aligned).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyValueBlock {
+    pub left: String,
+    pub right: String,
+    pub fill_char: char,
+    pub font: FontKind,
+    pub emphasized: bool,
+}
+
+impl Default for KeyValueBlock {
+    fn default() -> Self {
+        Self {
+            left: "Artikel".into(),
+            right: "EUR 4,50".into(),
+            fill_char: ' ',
+            font: FontKind::Font7x9HalfDot,
+            emphasized: false,
+        }
+    }
+}
+
+/// Printer hardware / layout action block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PrinterAction {
+    Buzzer,
+    AutoCut { partial: bool },
+    CashDrawer1,
+    CashDrawer2,
+    FormFeed,
+}
+
+impl PrinterAction {
+    pub fn label_nl(&self) -> &'static str {
+        match self {
+            Self::Buzzer => "Zoemer / pieptoon (<RS>)",
+            Self::AutoCut { partial: true } => "Papier gedeeltelijk snijden (ESC d 1)",
+            Self::AutoCut { partial: false } => "Papier volledig snijden (ESC d 0)",
+            Self::CashDrawer1 => "Kassalade 1 openen (<BEL>)",
+            Self::CashDrawer2 => "Kassalade 2 openen (<SUB>)",
+            Self::FormFeed => "Paginadoorvoer (<FF>)",
+        }
+    }
+}
+
+/// Extensible document block enum.
+/// New features (e.g. Image, Barcode, QR, Table) plug in cleanly as new variants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum DocumentBlock {
+    Text(TextBlock),
+    KeyValue(KeyValueBlock),
+    Divider(DividerBlock),
+    Feed { lines: u8 },
+    LineSpacing { spacing: LineSpacing },
+    Margins { left: u8, right: u8 },
+    Action { action: PrinterAction },
+}
+
+impl DocumentBlock {
+    pub fn title_nl(&self) -> &'static str {
+        match self {
+            Self::Text(_) => "Tekst",
+            Self::KeyValue(_) => "Artikel / Regel (L+R)",
+            Self::Divider(_) => "Scheidingslijn",
+            Self::Feed { .. } => "Witruimte (regels)",
+            Self::LineSpacing { .. } => "Regelafstand",
+            Self::Margins { .. } => "Marges",
+            Self::Action { .. } => "Printeractie",
+        }
+    }
+}
+
+/// Top-level serializable document saved as `.bon.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Document {
+    pub version: u32,
+    pub title: String,
+    pub blocks: Vec<DocumentBlock>,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self {
+            version: DOCUMENT_SCHEMA_VERSION,
+            title: "Nieuwe bon".into(),
+            blocks: vec![DocumentBlock::Text(TextBlock {
+                text: "WELKOM!".into(),
+                align: TextAlign::Center,
+                style: TextStyle {
+                    double_width: true,
+                    emphasized: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })],
+        }
+    }
+}
+
+impl Document {
+    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
+    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(json)
+    }
+}

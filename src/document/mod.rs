@@ -1,0 +1,83 @@
+pub mod compiler;
+pub mod model;
+pub mod profile;
+pub mod rules;
+
+#[cfg(test)]
+mod tests {
+    use super::compiler::compile_document;
+    use super::model::{
+        DividerBlock, Document, DocumentBlock, KeyValueBlock, PrinterAction, TextBlock, TextStyle,
+    };
+    use super::profile::PrinterProfile;
+    use super::rules::{StyleToggle, enforce_text_block_rules};
+    use crate::protocol::commands::Sp300Command;
+
+    #[test]
+    fn test_hardware_rule_enforcement() {
+        let mut tb = TextBlock {
+            style: TextStyle {
+                underline: true,
+                upperline: true,
+                ..Default::default()
+            },
+            inverted: true,
+            ..Default::default()
+        };
+        // Turning on highlighted must clear underline, upperline, inverted
+        tb.style.highlighted = true;
+        enforce_text_block_rules(&mut tb, Some(StyleToggle::Highlighted));
+        assert!(tb.style.highlighted);
+        assert!(!tb.style.underline);
+        assert!(!tb.style.upperline);
+        assert!(!tb.inverted);
+
+        // Turning on inverted must clear highlighted & double_height
+        tb.style.double_height = true;
+        tb.inverted = true;
+        enforce_text_block_rules(&mut tb, Some(StyleToggle::Inverted));
+        assert!(tb.inverted);
+        assert!(!tb.style.highlighted);
+        assert!(!tb.style.double_height);
+    }
+
+    #[test]
+    fn test_document_json_roundtrip() {
+        let doc = Document {
+            title: "Testbon".into(),
+            blocks: vec![
+                DocumentBlock::Text(TextBlock::default()),
+                DocumentBlock::KeyValue(KeyValueBlock::default()),
+                DocumentBlock::Divider(DividerBlock::default()),
+                DocumentBlock::Feed { lines: 2 },
+                DocumentBlock::Action {
+                    action: PrinterAction::Buzzer,
+                },
+            ],
+            ..Default::default()
+        };
+        let json = doc.to_json_pretty().expect("serialize");
+        let parsed = Document::from_json(&json).expect("deserialize");
+        assert_eq!(doc, parsed);
+    }
+
+    #[test]
+    fn test_compiler_respects_profile_auto_cutter_disabled() {
+        let doc = Document {
+            blocks: vec![DocumentBlock::Action {
+                action: PrinterAction::AutoCut { partial: true },
+            }],
+            ..Default::default()
+        };
+        let mut profile = PrinterProfile::default();
+        assert!(!profile.has_auto_cutter);
+
+        let compiled = compile_document(&doc, &profile);
+        assert!(!compiled.commands.contains(&Sp300Command::AutoCut { partial: true }));
+        assert!(!compiled.warnings.is_empty());
+
+        profile.has_auto_cutter = true;
+        let compiled2 = compile_document(&doc, &profile);
+        assert!(compiled2.commands.contains(&Sp300Command::AutoCut { partial: true }));
+    }
+}
