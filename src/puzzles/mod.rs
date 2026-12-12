@@ -1,5 +1,8 @@
+pub mod grid;
+pub mod hitori;
 pub mod nonogram;
 pub mod registry;
+pub mod rng;
 pub mod sudoku;
 pub mod suguru;
 
@@ -132,6 +135,35 @@ mod tests {
 
         let png = render_suguru_png(&p, false, 26);
         assert!(image::load_from_memory(&png).is_ok());
+    }
+
+    #[test]
+    fn test_hitori_is_valid_unique_and_renders() {
+        use super::hitori::{count_hitori_solutions, generate_hitori, render_hitori_png};
+        use super::registry::{self, PuzzleKind, PuzzleRender};
+
+        let p = generate_hitori(8, 31337);
+        let n = p.size;
+
+        // Solution is a Latin square (unique per row/col)
+        for r in 0..n {
+            let mut mask = 0u16;
+            for c in 0..n {
+                mask |= 1 << p.solution[r * n + c];
+            }
+            assert_eq!(mask, (1 << (n + 1)) - 2);
+        }
+        // Clues match the solution grid where uncorrupted; uniqueness holds
+        assert_eq!(count_hitori_solutions(&p.puzzle, n, 2), 1);
+
+        // Full pipeline via the registry: compile + simulate produces ink
+        let doc = registry::generate(PuzzleKind::Hitori, 8, 0, 31337);
+        let render = registry::render(PuzzleKind::Hitori, &doc, false);
+        let PuzzleRender::Bitmap { png, .. } = render else {
+            panic!("hitori must render as bitmap")
+        };
+        assert!(image::load_from_memory(&png).is_ok());
+        let _ = render_hitori_png(&p, true, 12);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use super::hitori::{self, HitoriPuzzle};
 use super::nonogram::{self, NonogramPuzzle};
 use super::suguru::{self, SuguruDifficulty, SuguruPuzzle};
 use super::sudoku::{self, SudokuDifficulty, SudokuPuzzle};
@@ -18,16 +19,23 @@ pub enum PuzzleKind {
     Sudoku,
     Suguru,
     Nonogram,
+    Hitori,
 }
 
 impl PuzzleKind {
-    pub const ALL: &'static [PuzzleKind] = &[PuzzleKind::Sudoku, PuzzleKind::Suguru, PuzzleKind::Nonogram];
+    pub const ALL: &'static [PuzzleKind] = &[
+        PuzzleKind::Sudoku,
+        PuzzleKind::Suguru,
+        PuzzleKind::Nonogram,
+        PuzzleKind::Hitori,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Sudoku => "Sudoku",
             Self::Suguru => "Suguru",
             Self::Nonogram => "Nonogram",
+            Self::Hitori => "Hitori",
         }
     }
 
@@ -36,6 +44,7 @@ impl PuzzleKind {
         match self {
             Self::Sudoku | Self::Suguru => "Raster",
             Self::Nonogram => "Afbeelding",
+            Self::Hitori => "Getallen",
         }
     }
 
@@ -45,6 +54,7 @@ impl PuzzleKind {
             Self::Sudoku => "9×9 rooster, 1–9 per rij/kolom/vak",
             Self::Suguru => "Groepen met 1–5, geen gelijke buren",
             Self::Nonogram => "Vul cellen op basis van rij/kolom-cijfers",
+            Self::Hitori => "Streep dubbelen weg per rij en kolom",
         }
     }
 }
@@ -54,6 +64,7 @@ pub enum PuzzleDoc {
     Sudoku(SudokuPuzzle),
     Suguru(SuguruPuzzle),
     Nonogram(NonogramPuzzle),
+    Hitori(HitoriPuzzle),
 }
 
 /// How a puzzle is emitted to the printer.
@@ -283,11 +294,69 @@ impl PuzzleDef for NonogramDef {
     }
 }
 
+pub struct HitoriDef;
+impl PuzzleDef for HitoriDef {
+    fn kind(&self) -> PuzzleKind {
+        PuzzleKind::Hitori
+    }
+    fn label(&self) -> &'static str {
+        "Hitori"
+    }
+    fn category(&self) -> &'static str {
+        "Getallen"
+    }
+    fn blurb(&self) -> &'static str {
+        PuzzleKind::Hitori.blurb()
+    }
+    fn sizes(&self) -> &'static [usize] {
+        &[7, 8, 9, 10]
+    }
+    fn difficulties(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn generate(&self, size: usize, _difficulty: u8, seed: u64) -> PuzzleDoc {
+        PuzzleDoc::Hitori(hitori::generate_hitori_cached(size, seed))
+    }
+    fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
+        if let PuzzleDoc::Hitori(p) = doc {
+            PuzzleMeta {
+                subtitle: format!("{0}x{0} | #{1}", p.size, p.seed % 1_000_000),
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {
+        if let PuzzleDoc::Hitori(p) = doc {
+            let cell_px = (200 / p.size as u32).clamp(18, 26);
+            let png = hitori::render_hitori_png(p, show_solution, cell_px);
+            let sol_cell = (140 / p.size as u32).clamp(12, 18);
+            let solution = if show_solution {
+                None
+            } else {
+                Some((hitori::render_hitori_png(p, true, sol_cell), 150))
+            };
+            PuzzleRender::Bitmap {
+                png,
+                width_dots: 210,
+                solution,
+            }
+        } else {
+            unreachable!()
+        }
+    }
+    fn preview_png(&self) -> Vec<u8> {
+        let p = hitori::generate_hitori_cached(8, 424_242);
+        hitori::render_hitori_png(&p, false, 10)
+    }
+}
+
 /// All registered puzzles, in picker order.
 pub static DEFS: &[&dyn PuzzleDef] = &[
     &SudokuDef as &dyn PuzzleDef,
     &SuguruDef as &dyn PuzzleDef,
     &NonogramDef as &dyn PuzzleDef,
+    &HitoriDef as &dyn PuzzleDef,
 ];
 
 pub fn def_for(kind: PuzzleKind) -> &'static dyn PuzzleDef {
