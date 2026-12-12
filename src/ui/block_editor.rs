@@ -1127,6 +1127,36 @@ fn edit_puzzle_block(
     }
 
     let def = registry::def_for(pb.kind);
+
+    // Word search: optional custom word list (comma/space/newline separated)
+    if pb.kind == crate::puzzles::registry::PuzzleKind::WordSearch {
+        ui.add_space(4.0);
+        ui.label("Eigen woorden (gescheiden door komma of spatie):");
+        let mut text = pb.custom_words.join(", ");
+        if ui
+            .add(
+                egui::TextEdit::multiline(&mut text)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(2),
+            )
+            .changed()
+        {
+            pb.custom_words = text
+                .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                .map(str::trim)
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect();
+            if !pb.fixed_seed {
+                pb.regenerate();
+            }
+            changed = true;
+        }
+        if pb.custom_words.is_empty() {
+            ui.weak("Leeg = automatisch uit de lijst met meest gebruikte Nederlandse woorden.");
+        }
+    }
+
     if def.sizes().len() > 1 {
         ui.add_space(4.0);
         ui.horizontal(|ui| {

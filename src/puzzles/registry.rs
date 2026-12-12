@@ -119,6 +119,12 @@ pub trait PuzzleDef: Send + Sync {
     /// Selectable difficulty labels (empty = no difficulty setting).
     fn difficulties(&self) -> &'static [&'static str];
     fn generate(&self, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc;
+    /// Generate with optional user-supplied words (used by the word search).
+    /// Default implementation ignores `custom_words`.
+    fn generate_with(&self, size: usize, difficulty: u8, seed: u64, custom_words: &[String]) -> PuzzleDoc {
+        let _ = custom_words;
+        self.generate(size, difficulty, seed)
+    }
     fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta;
     fn render(&self, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender;
     /// Dutch rule lines, optionally printed together with the puzzle.
@@ -551,6 +557,9 @@ impl PuzzleDef for WordSearchDef {
     fn generate(&self, size: usize, _difficulty: u8, seed: u64) -> PuzzleDoc {
         PuzzleDoc::WordSearch(wordsearch::generate_wordsearch_cached(size, seed))
     }
+    fn generate_with(&self, size: usize, difficulty: u8, seed: u64, custom_words: &[String]) -> PuzzleDoc {
+        PuzzleDoc::WordSearch(wordsearch::generate_wordsearch_with_cached(size, seed, custom_words))
+    }
     fn meta(&self, doc: &PuzzleDoc) -> PuzzleMeta {
         if let PuzzleDoc::WordSearch(p) = doc {
             PuzzleMeta {
@@ -601,6 +610,16 @@ pub fn def_for(kind: PuzzleKind) -> &'static dyn PuzzleDef {
 
 pub fn generate(kind: PuzzleKind, size: usize, difficulty: u8, seed: u64) -> PuzzleDoc {
     def_for(kind).generate(size, difficulty, seed)
+}
+
+pub fn generate_with(
+    kind: PuzzleKind,
+    size: usize,
+    difficulty: u8,
+    seed: u64,
+    custom_words: &[String],
+) -> PuzzleDoc {
+    def_for(kind).generate_with(size, difficulty, seed, custom_words)
 }
 
 pub fn render(kind: PuzzleKind, doc: &PuzzleDoc, show_solution: bool) -> PuzzleRender {

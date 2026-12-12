@@ -43,54 +43,85 @@ pub struct WordSearchPuzzle {
     pub seed: u64,
 }
 
-static CACHE: OnceLock<Mutex<HashMap<(usize, u64), WordSearchPuzzle>>> = OnceLock::new();
+static CACHE: OnceLock<Mutex<HashMap<(usize, u64, u64), WordSearchPuzzle>>> = OnceLock::new();
 
 pub fn generate_wordsearch_cached(size: usize, seed: u64) -> WordSearchPuzzle {
+    generate_wordsearch_with_cached(size, seed, &[])
+}
+
+/// Parse user-supplied words: split on commas/whitespace/newlines, uppercase,
+/// keep alphabetic words that fit the grid.
+fn parse_custom_words(raw: &[String], n: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for chunk in raw {
+        for w in chunk
+            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+        {
+            let up: String = w.to_uppercase();
+            if up.chars().count() <= n
+                && up.chars().all(|c| c.is_alphabetic())
+                && !out.contains(&up)
+            {
+                out.push(up);
+            }
+        }
+    }
+    out
+}
+
+pub fn generate_wordsearch_with_cached(
+    size: usize,
+    seed: u64,
+    custom_words: &[String],
+) -> WordSearchPuzzle {
+    // Custom word lists change the puzzle, so fold them into the cache key
+    let mut key_hash: u64 = 0xCBF2_9CE4_8422_2325;
+    for w in custom_words {
+        for b in w.bytes() {
+            key_hash ^= b as u64;
+            key_hash = key_hash.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+    }
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (size, seed, key_hash);
     if let Ok(g) = cache.lock() {
-        if let Some(p) = g.get(&(size, seed)) {
+        if let Some(p) = g.get(&key) {
             return p.clone();
         }
     }
-    let p = generate_wordsearch(size, seed);
+    let p = generate_wordsearch_with(size, seed, custom_words);
     if let Ok(mut g) = cache.lock() {
         if g.len() > 64 {
             g.clear();
         }
-        g.insert((size, seed), p.clone());
+        g.insert(key, p.clone());
     }
     p
 }
 
-const DIRS: [(isize, isize); 8] = [
-    (0, 1),
-    (0, -1),
-    (1, 0),
-    (-1, 0),
-    (1, 1),
-    (1, -1),
-    (-1, 1),
-    (-1, -1),
-];
-
-pub fn generate_wordsearch(size: usize, seed: u64) -> WordSearchPuzzle {
+pub fn generate_wordsearch_with(size: usize, seed: u64, custom_words: &[String]) -> WordSearchPuzzle {
     let n = size.clamp(8, 14);
-    let mut rng = Rng::new(seed);
+    let custom = parse_custom_words(custom_words, n);
+    if !custom.is_empty() {
+        return plant_words(n, seed, &custom);
+    }
+    generate_wordsearch(size, seed)
+}
 
+/// Plant the given words into an n×n grid (used for both the default pool and
+/// user-supplied words).
+fn plant_words(n: usize, seed: u64, words_in: &[String]) -> WordSearchPuzzle {
+    let mut rng = Rng::new(seed);
     let mut grid: Vec<char> = vec![' '; n * n];
     let mut words: Vec<String> = Vec::new();
 
-    let mut candidates: Vec<&'static str> = word_pool()
-        .iter()
-        .copied()
-        .filter(|w| w.chars().count() <= n)
-        .collect();
+    let mut candidates: Vec<&str> = words_in.iter().map(|s| s.as_str()).collect();
     rng.shuffle(&mut candidates);
-    let target = 6 + rng.gen_range(3); // 6..=8 words
 
-    for word in candidates.iter().take(target) {
+    for word in &candidates {
         let chars: Vec<char> = word.chars().collect();
-        // try a few placements
         for _try in 0..40 {
             let (dr, dc) = DIRS[rng.gen_range(8)];
             let r0 = rng.gen_range(n) as isize;
@@ -101,7 +132,6 @@ pub fn generate_wordsearch(size: usize, seed: u64) -> WordSearchPuzzle {
             if r1 < 0 || r1 >= n as isize || c1 < 0 || c1 >= n as isize {
                 continue;
             }
-            // overlap only allowed on matching letters
             let mut ok = true;
             for (i, ch) in chars.iter().enumerate() {
                 let idx = (r0 + dr * i as isize) as usize * n + (c0 + dc * i as isize) as usize;
@@ -122,7 +152,6 @@ pub fn generate_wordsearch(size: usize, seed: u64) -> WordSearchPuzzle {
         }
     }
 
-    // Fill blanks with random letters
     for cell in grid.iter_mut() {
         if *cell == ' ' {
             *cell = (b'A' + rng.gen_range(26) as u8) as char;
@@ -135,6 +164,30 @@ pub fn generate_wordsearch(size: usize, seed: u64) -> WordSearchPuzzle {
         words,
         seed,
     }
+}
+
+const DIRS: [(isize, isize); 8] = [
+    (0, 1),
+    (0, -1),
+    (1, 0),
+    (-1, 0),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
+
+pub fn generate_wordsearch(size: usize, seed: u64) -> WordSearchPuzzle {
+    let n = size.clamp(8, 14);
+    let mut rng = Rng::new(seed);
+    let mut candidates: Vec<String> = word_pool()
+        .iter()
+        .filter(|w| w.chars().count() <= n)
+        .map(|w| w.to_string())
+        .collect();
+    rng.shuffle(&mut candidates);
+    let target = 6 + rng.gen_range(3); // 6..=8 words
+    plant_words(n, seed, &candidates[..target.min(candidates.len())])
 }
 
 /// Text lines for printing: the letter grid (spaced) plus the word list.

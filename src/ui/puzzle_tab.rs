@@ -20,6 +20,7 @@ pub struct PuzzleTabState {
     pub print_rules: bool,
     pub fixed_seed: bool,
     pub seed: u64,
+    pub custom_words_text: String,
 }
 
 impl Default for PuzzleTabState {
@@ -32,6 +33,7 @@ impl Default for PuzzleTabState {
             print_rules: true,
             fixed_seed: false,
             seed: next_random_seed(99),
+            custom_words_text: String::new(),
         }
     }
 }
@@ -59,6 +61,17 @@ pub fn show_puzzle_tab(
             }
 
             ui.add_space(10.0);
+
+            // Custom words (word search only)
+            if state.kind == PuzzleKind::WordSearch {
+                ui.label("Eigen woorden (komma-gescheiden, leeg = standaardlijst):");
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.custom_words_text)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("bijv. PRINTER, KOFFIE, MATRIX"),
+                );
+                ui.add_space(6.0);
+            }
 
             // Options row
             let def = registry::def_for(state.kind);
@@ -103,6 +116,13 @@ pub fn show_puzzle_tab(
                 if !state.fixed_seed {
                     state.seed = next_random_seed(state.seed.wrapping_add(1));
                 }
+                let custom_words: Vec<String> = state
+                    .custom_words_text
+                    .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                    .map(str::trim)
+                    .filter(|w| !w.is_empty())
+                    .map(str::to_string)
+                    .collect();
                 let block = PuzzleBlock {
                     kind: state.kind,
                     show_header_text: true,
@@ -110,6 +130,7 @@ pub fn show_puzzle_tab(
                     difficulty: state.difficulty,
                     include_solution: state.include_solution,
                     print_rules: state.print_rules,
+                    custom_words,
                     hide_in_preview: false,
                     fixed_seed: state.fixed_seed,
                     seed: state.seed,

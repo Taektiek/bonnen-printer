@@ -1046,7 +1046,7 @@ fn compile_puzzle_block(
     }
 
     let size = pb.effective_size();
-    let puzzle_doc = registry::generate(pb.kind, size, pb.difficulty, pb.seed);
+    let puzzle_doc = registry::generate_with(pb.kind, size, pb.difficulty, pb.seed, &pb.custom_words);
     let meta = registry::meta(pb.kind, &puzzle_doc);
 
     if is_preview && pb.hide_in_preview {

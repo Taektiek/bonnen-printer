@@ -369,6 +369,9 @@ pub struct PuzzleBlock {
     /// Print the puzzle's rules together with the puzzle itself.
     #[serde(default)]
     pub print_rules: bool,
+    /// Optional user-supplied words (used by the word search; empty = default pool).
+    #[serde(default)]
+    pub custom_words: Vec<String>,
     /// Hide the puzzle in the on-screen preview so the user can't peek before printing.
     #[serde(default)]
     pub hide_in_preview: bool,
@@ -391,6 +394,7 @@ impl Default for PuzzleBlock {
             difficulty: default_difficulty(),
             include_solution: false,
             print_rules: false,
+            custom_words: Vec::new(),
             hide_in_preview: false,
             fixed_seed: false,
             seed: next_random_seed(10),
@@ -426,6 +430,7 @@ impl From<&SudokuBlock> for PuzzleBlock {
             difficulty,
             include_solution: sb.include_solution,
             print_rules: false,
+            custom_words: Vec::new(),
             hide_in_preview: sb.hide_in_preview,
             fixed_seed: sb.fixed_seed,
             seed: sb.seed,
@@ -446,6 +451,7 @@ impl From<&SuguruBlock> for PuzzleBlock {
             difficulty,
             include_solution: sg.include_solution,
             print_rules: false,
+            custom_words: Vec::new(),
             hide_in_preview: sg.hide_in_preview,
             fixed_seed: sg.fixed_seed,
             seed: sg.seed,
@@ -462,6 +468,7 @@ impl From<&NonogramBlock> for PuzzleBlock {
             difficulty: 0,
             include_solution: ng.include_solution,
             print_rules: false,
+            custom_words: Vec::new(),
             hide_in_preview: ng.hide_in_preview,
             fixed_seed: ng.fixed_seed,
             seed: ng.seed,
