@@ -49,4 +49,41 @@ mod tests {
         let paper = simulate_commands(&compiled.commands, &profile);
         assert!(paper.ink.iter().any(|&v| v > 0));
     }
+
+    #[test]
+    fn test_sudoku_block_hide_in_preview_vs_print() {
+        use crate::document::compiler::compile_document_with_mode;
+        use crate::document::model::{Document, DocumentBlock, SudokuBlock};
+        use crate::protocol::commands::Sp300Command;
+
+        let doc = Document {
+            title: "Verborgen Sudoku".into(),
+            blocks: vec![DocumentBlock::Sudoku(SudokuBlock {
+                hide_in_preview: true,
+                fixed_seed: true,
+                seed: 12345,
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        let profile = PrinterProfile::default();
+
+        // Preview mode must NOT emit bit-image bands (hides puzzle grid)
+        let preview = compile_document_with_mode(&doc, &profile, true);
+        assert!(
+            !preview
+                .commands
+                .iter()
+                .any(|c| matches!(c, Sp300Command::BitImageSingleDensity(_)))
+        );
+
+        // Print mode MUST emit the real Sudoku bit-image bands
+        let print = compile_document_with_mode(&doc, &profile, false);
+        assert!(
+            print
+                .commands
+                .iter()
+                .any(|c| matches!(c, Sp300Command::BitImageSingleDensity(_)))
+        );
+    }
 }

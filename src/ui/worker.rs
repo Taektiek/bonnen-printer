@@ -3,7 +3,7 @@ use std::thread;
 
 use eframe::egui;
 
-use crate::document::compiler::{CompiledDocument, compile_document};
+use crate::document::compiler::{CompiledDocument, compile_document_with_mode};
 use crate::document::model::Document;
 use crate::document::profile::PrinterProfile;
 use crate::simulator::canvas::{PaperEventMarker, simulate_commands};
@@ -44,7 +44,7 @@ impl PreviewWorker {
                         req = newer;
                     }
 
-                    let compiled = compile_document(&req.doc, &req.profile);
+                    let compiled = compile_document_with_mode(&req.doc, &req.profile, true);
                     let paper = simulate_commands(&compiled.commands, &req.profile);
                     let (width, height, rgba) = paper.render_rgba();
 

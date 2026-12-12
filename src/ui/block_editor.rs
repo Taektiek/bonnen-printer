@@ -2,12 +2,13 @@ use eframe::egui;
 
 use crate::document::model::{
     DividerBlock, DividerStyle, Document, DocumentBlock, KeyValueBlock, MathBlock, PrinterAction,
-    TextAlign, TextBlock,
+    SudokuBlock, TextAlign, TextBlock,
 };
 use crate::document::profile::{LineSpacing, PrinterProfile};
 use crate::document::rules::{StyleToggle, conflict_hint_nl, enforce_text_block_rules};
 use crate::protocol::commands::FontKind;
 use crate::protocol::math::MathSyntax;
+use crate::puzzles::sudoku::SudokuDifficulty;
 
 /// Result of rendering the Advanced block editor panel for one frame.
 #[derive(Default)]
@@ -34,6 +35,16 @@ fn block_summary(block: &DocumentBlock) -> String {
         DocumentBlock::Image(img) => truncate_chars(&img.name, 26),
         DocumentBlock::Math(mb) => {
             format!("{} — {}", mb.syntax.label_nl(), truncate_chars(mb.formula.trim(), 20))
+        }
+        DocumentBlock::Sudoku(sb) => {
+            let mut s = format!("{} | #{}", sb.difficulty.label_nl(), sb.seed % 1_000_000);
+            if sb.hide_in_preview {
+                s.push_str(" (verborgen)");
+            }
+            if sb.fixed_seed {
+                s.push_str(" [vast]");
+            }
+            s
         }
         DocumentBlock::Divider(d) => d.style.label_nl().into(),
         DocumentBlock::Feed { lines } => format!("{lines} lege regel(s)"),
@@ -106,7 +117,15 @@ pub fn show_block_editor(
             *selected_block = Some(doc.blocks.len() - 1);
             events.changed = true;
         }
-        ui.menu_button("+ Meer", |ui| {
+        ui.menu_button("+ Puzzels ▾", |ui| {
+            if ui.button("Sudoku (9×9)").clicked() {
+                doc.blocks.push(DocumentBlock::Sudoku(SudokuBlock::default()));
+                *selected_block = Some(doc.blocks.len() - 1);
+                events.changed = true;
+                ui.close_menu();
+            }
+        });
+        ui.menu_button("+ Meer ▾", |ui| {
             if ui.button("Witruimte (regels)").clicked() {
                 doc.blocks.push(DocumentBlock::Feed { lines: 2 });
                 *selected_block = Some(doc.blocks.len() - 1);
@@ -367,6 +386,11 @@ pub fn show_block_editor(
                                 }
                                 DocumentBlock::Math(mb) => {
                                     if edit_math_block(ui, idx, mb) {
+                                        events.changed = true;
+                                    }
+                                }
+                                DocumentBlock::Sudoku(sb) => {
+                                    if edit_sudoku_block(ui, sb) {
                                         events.changed = true;
                                     }
                                 }
@@ -901,6 +925,91 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
             }
         });
     });
+
+    changed
+}
+
+fn edit_sudoku_block(ui: &mut egui::Ui, sb: &mut SudokuBlock) -> bool {
+    let mut changed = false;
+
+    ui.label("Koptekst:");
+    if ui
+        .add(egui::TextEdit::singleline(&mut sb.title).desired_width(f32::INFINITY))
+        .changed()
+    {
+        changed = true;
+    }
+
+    ui.add_space(4.0);
+    ui.label("Moeilijkheidsgraad:");
+    ui.horizontal_wrapped(|ui| {
+        for diff in SudokuDifficulty::ALL {
+            if ui
+                .selectable_label(sb.difficulty == diff, diff.label_nl())
+                .clicked()
+                && sb.difficulty != diff
+            {
+                sb.difficulty = diff;
+                if !sb.fixed_seed {
+                    sb.regenerate();
+                }
+                changed = true;
+            }
+        }
+    });
+
+    ui.add_space(4.0);
+    if ui
+        .checkbox(&mut sb.hide_in_preview, "Verbergen in voorbeeld (niet spieken)")
+        .on_hover_text("Toont een plaatshouder in het voorbeeld, maar print wel de echte Sudoku.")
+        .changed()
+    {
+        changed = true;
+    }
+
+    if ui
+        .checkbox(
+            &mut sb.include_solution,
+            "Oplossing onderaan meedrukken (na scheurlijn)",
+        )
+        .changed()
+    {
+        changed = true;
+    }
+
+    ui.separator();
+
+    if ui
+        .checkbox(
+            &mut sb.fixed_seed,
+            "Vaste seed (niet automatisch vernieuwen na afdrukken)",
+        )
+        .on_hover_text("Standaard wordt na elke afdruk automatisch een nieuwe Sudoku gegenereerd.")
+        .changed()
+    {
+        changed = true;
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Seed:");
+        if ui
+            .add_enabled(
+                sb.fixed_seed,
+                egui::DragValue::new(&mut sb.seed).range(0..=999_999),
+            )
+            .changed()
+        {
+            changed = true;
+        }
+        if ui.button("Nieuwe Sudoku genereren").clicked() {
+            sb.regenerate();
+            changed = true;
+        }
+    });
+
+    if !sb.fixed_seed {
+        ui.weak("Na elke afdruk wordt automatisch een nieuwe Sudoku gegenereerd.");
+    }
 
     changed
 }

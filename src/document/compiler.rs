@@ -1,7 +1,10 @@
 use crate::protocol::codepage::encode_text;
 use crate::protocol::commands::{FontKind, Sp300Command, encode_stream};
-use crate::protocol::graphics::{GraphicsDensity, ImageProcessOptions, rasterize_image};
+use crate::protocol::graphics::{
+    DitherAlgorithm, GraphicsDensity, ImageProcessOptions, rasterize_image,
+};
 use crate::protocol::math::render_math_to_image;
+use crate::puzzles::sudoku::{generate_sudoku_cached, render_sudoku_png};
 
 use super::model::{Document, DocumentBlock, PrinterAction, TextAlign, TextBlock};
 use super::profile::{LineSpacing, PrinterProfile};
@@ -140,8 +143,18 @@ fn emit_raster_image(
     }
 }
 
-/// Compile a `Document` into Star SP300 commands and raw wire bytes.
+/// Compile a `Document` for real printing (`is_preview = false`).
 pub fn compile_document(doc: &Document, profile: &PrinterProfile) -> CompiledDocument {
+    compile_document_with_mode(doc, profile, false)
+}
+
+/// Compile a `Document` into Star SP300 commands and raw wire bytes.
+/// When `is_preview` is `true`, blocks with `hide_in_preview` render a spoiler-free placeholder.
+pub fn compile_document_with_mode(
+    doc: &Document,
+    profile: &PrinterProfile,
+    is_preview: bool,
+) -> CompiledDocument {
     let mut commands = Vec::new();
     let mut warnings = Vec::new();
 
@@ -363,6 +376,148 @@ pub fn compile_document(doc: &Document, profile: &PrinterProfile) -> CompiledDoc
                             math_block.syntax.label_nl(),
                             err
                         ));
+                    }
+                }
+            }
+
+            DocumentBlock::Sudoku(sb) => {
+                let header = if sb.title.trim().is_empty() {
+                    "SUDOKU".to_string()
+                } else {
+                    sb.title.trim().to_string()
+                };
+
+                // Header
+                if active_font != FontKind::Font7x9HalfDot {
+                    commands.push(Sp300Command::SelectFont(FontKind::Font7x9HalfDot));
+                    active_font = FontKind::Font7x9HalfDot;
+                }
+                let max_c = profile.max_columns_for_font(FontKind::Font7x9HalfDot);
+                let dw_cols = (max_c / 2).max(1);
+                let aligned_header = align_line(&header, dw_cols, TextAlign::Center);
+                commands.push(Sp300Command::SetDoubleWidth(true));
+                commands.push(Sp300Command::SetEmphasized(true));
+                let enc_h = encode_text(
+                    profile.codepage,
+                    profile.international_charset,
+                    &aligned_header,
+                );
+                commands.push(Sp300Command::RawBytes(enc_h.bytes));
+                commands.push(Sp300Command::LineFeed);
+                commands.push(Sp300Command::SetEmphasized(false));
+                commands.push(Sp300Command::SetDoubleWidth(false));
+
+                if is_preview && sb.hide_in_preview {
+                    // Spoiler-free placeholder in WYSIWYG preview
+                    let info = format!(
+                        "{} | seed #{}",
+                        sb.difficulty.label_nl(),
+                        sb.seed % 1_000_000
+                    );
+                    let box_line = "-".repeat(max_c.min(28));
+                    for line in [
+                        box_line.as_str(),
+                        "[ SUDOKU VERBORGEN ]",
+                        "(wordt wel echt geprint)",
+                        info.as_str(),
+                        box_line.as_str(),
+                    ] {
+                        let aligned = align_line(line, max_c, TextAlign::Center);
+                        let enc =
+                            encode_text(profile.codepage, profile.international_charset, &aligned);
+                        commands.push(Sp300Command::RawBytes(enc.bytes));
+                        commands.push(Sp300Command::LineFeed);
+                    }
+                    has_printed_anything = true;
+                } else {
+                    let puzzle = generate_sudoku_cached(sb.difficulty, sb.seed);
+
+                    // Subtitle in compact 5x9 font
+                    commands.push(Sp300Command::SelectFont(FontKind::Font5x9TwoPulse));
+                    active_font = FontKind::Font5x9TwoPulse;
+                    let sub_cols = profile.max_columns_for_font(FontKind::Font5x9TwoPulse);
+                    let sub = format!(
+                        "{} | {} cijfers | #{}",
+                        puzzle.difficulty.label_nl(),
+                        puzzle.clue_count,
+                        puzzle.seed % 1_000_000
+                    );
+                    let enc_sub = encode_text(
+                        profile.codepage,
+                        profile.international_charset,
+                        &align_line(&sub, sub_cols, TextAlign::Center),
+                    );
+                    commands.push(Sp300Command::RawBytes(enc_sub.bytes));
+                    commands.push(Sp300Command::LineFeed);
+
+                    // Puzzle grid
+                    let puzzle_png = render_sudoku_png(&puzzle.puzzle, 19);
+                    if let Ok(dyn_img) = image::load_from_memory(&puzzle_png) {
+                        let opts = ImageProcessOptions {
+                            density: GraphicsDensity::Single,
+                            dither: DitherAlgorithm::Threshold,
+                            width_dots: 189,
+                            brightness: 0,
+                            contrast: 0,
+                            threshold: 128,
+                            invert: false,
+                            align: TextAlign::Center,
+                            unidirectional: true,
+                        };
+                        emit_raster_image(
+                            &mut commands,
+                            &dyn_img,
+                            &opts,
+                            profile,
+                            active_line_spacing,
+                            &mut has_printed_anything,
+                        );
+                    }
+
+                    // Optional solution section
+                    if sb.include_solution {
+                        commands.push(Sp300Command::FeedLines(2));
+                        let sep = "-".repeat(sub_cols);
+                        let enc_sep = encode_text(
+                            profile.codepage,
+                            profile.international_charset,
+                            &sep,
+                        );
+                        commands.push(Sp300Command::RawBytes(enc_sep.bytes));
+                        commands.push(Sp300Command::LineFeed);
+
+                        let enc_lbl = encode_text(
+                            profile.codepage,
+                            profile.international_charset,
+                            &align_line("OPLOSSING", sub_cols, TextAlign::Center),
+                        );
+                        commands.push(Sp300Command::SetEmphasized(true));
+                        commands.push(Sp300Command::RawBytes(enc_lbl.bytes));
+                        commands.push(Sp300Command::LineFeed);
+                        commands.push(Sp300Command::SetEmphasized(false));
+
+                        let sol_png = render_sudoku_png(&puzzle.solution, 13);
+                        if let Ok(dyn_img) = image::load_from_memory(&sol_png) {
+                            let opts = ImageProcessOptions {
+                                density: GraphicsDensity::Single,
+                                dither: DitherAlgorithm::Threshold,
+                                width_dots: 135,
+                                brightness: 0,
+                                contrast: 0,
+                                threshold: 128,
+                                invert: false,
+                                align: TextAlign::Center,
+                                unidirectional: true,
+                            };
+                            emit_raster_image(
+                                &mut commands,
+                                &dyn_img,
+                                &opts,
+                                profile,
+                                active_line_spacing,
+                                &mut has_printed_anything,
+                            );
+                        }
                     }
                 }
             }

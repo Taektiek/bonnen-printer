@@ -15,7 +15,6 @@ use super::file_dialog::{pick_open_file, pick_save_file};
 use super::inspector::{InspectorCache, InspectorTab, show_inspector_panel};
 use super::preview::PreviewState;
 use super::printer_panel::{PrinterPanelState, show_printer_panel};
-use super::puzzles_workspace::{PuzzlesWorkspaceState, show_puzzles_workspace};
 use super::settings_window::show_settings_window;
 use super::symbol_picker::show_symbol_picker_window;
 use super::theme::{UiPreferences, apply_accessible_style};
@@ -23,32 +22,6 @@ use super::worker::PreviewWorker;
 
 /// Debounce delay before dispatching a background preview re-render while typing.
 const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(140);
-
-/// Extensible top-level workspaces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum WorkspaceId {
-    #[default]
-    Editor,
-    Puzzles,
-}
-
-impl WorkspaceId {
-    pub const ALL: [WorkspaceId; 2] = [Self::Editor, Self::Puzzles];
-
-    pub fn label_nl(self) -> &'static str {
-        match self {
-            Self::Editor => "Editor",
-            Self::Puzzles => "Puzzels",
-        }
-    }
-
-    pub fn tooltip_nl(self) -> &'static str {
-        match self {
-            Self::Editor => "Document- en bonnen-editor met alle Star SP300-stijlen en opties",
-            Self::Puzzles => "Genereer en druk puzzels af (zoals Sudoku)",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum RightTab {
@@ -59,12 +32,10 @@ enum RightTab {
 }
 
 pub struct BonnenPrinterApp {
-    pub workspace: WorkspaceId,
     pub ui_prefs: UiPreferences,
     style_dirty: bool,
 
     pub doc: Document,
-    pub puzzles_state: PuzzlesWorkspaceState,
     pub profile: PrinterProfile,
     pub compiled: CompiledDocument,
     pub selected_block: Option<usize>,
@@ -103,11 +74,9 @@ impl BonnenPrinterApp {
         worker.submit(1, doc.clone(), profile.clone());
 
         Self {
-            workspace: WorkspaceId::Editor,
             ui_prefs,
             style_dirty: false,
             doc,
-            puzzles_state: PuzzlesWorkspaceState::default(),
             profile,
             compiled,
             selected_block: Some(0),
@@ -128,13 +97,6 @@ impl BonnenPrinterApp {
         }
     }
 
-    fn active_doc(&self) -> &Document {
-        match self.workspace {
-            WorkspaceId::Editor => &self.doc,
-            WorkspaceId::Puzzles => &self.puzzles_state.doc,
-        }
-    }
-
     pub fn schedule_recompile(&mut self) {
         self.pending_revision += 1;
         self.dirty_since = Some(Instant::now());
@@ -144,19 +106,8 @@ impl BonnenPrinterApp {
         self.pending_revision += 1;
         self.dirty_since = None;
         self.dispatched_revision = self.pending_revision;
-        let doc = self.active_doc().clone();
         self.worker
-            .submit(self.pending_revision, doc, self.profile.clone());
-    }
-
-    fn ensure_compiled_fresh(&mut self) {
-        if self.completed_revision < self.pending_revision {
-            let doc = self.active_doc().clone();
-            self.compiled = compile_document(&doc, &self.profile);
-            self.completed_revision = self.pending_revision;
-            self.dispatched_revision = self.pending_revision;
-            self.dirty_since = None;
-        }
+            .submit(self.pending_revision, self.doc.clone(), self.profile.clone());
     }
 
     fn load_template(&mut self, doc: Document, name: &str) {
@@ -211,10 +162,30 @@ impl BonnenPrinterApp {
         }
     }
 
+    /// Compile fresh for actual printing (always includes real Sudoku grids, even if hidden in preview),
+    /// send to printer, and auto-regenerate any Sudoku blocks that don't have `fixed_seed` enabled.
     fn handle_print(&mut self) {
-        self.ensure_compiled_fresh();
-        match self.printer_state.send_bytes(&self.compiled.bytes) {
-            Ok(msg) => self.status_message = msg,
+        let print_compiled = compile_document(&self.doc, &self.profile);
+        match self.printer_state.send_bytes(&print_compiled.bytes) {
+            Ok(msg) => {
+                let mut regenerated = 0usize;
+                for block in &mut self.doc.blocks {
+                    if let DocumentBlock::Sudoku(sb) = block {
+                        if !sb.fixed_seed {
+                            sb.regenerate();
+                            regenerated += 1;
+                        }
+                    }
+                }
+                if regenerated > 0 {
+                    self.dispatch_recompile_now();
+                    self.status_message = format!(
+                        "{msg} ({regenerated} Sudoku automatisch vernieuwd voor volgende afdruk.)"
+                    );
+                } else {
+                    self.status_message = msg;
+                }
+            }
             Err(e) => self.status_message = format!("Afdrukfout: {e}"),
         }
     }
@@ -249,14 +220,14 @@ impl BonnenPrinterApp {
     }
 
     fn handle_export_raw(&mut self) {
-        self.ensure_compiled_fresh();
+        let print_compiled = compile_document(&self.doc, &self.profile);
         if let Some(path) = pick_save_file("Ruwe SP300-bytes exporteren", "bon.prn") {
-            match std::fs::write(&path, &self.compiled.bytes) {
+            match std::fs::write(&path, &print_compiled.bytes) {
                 Ok(()) => {
                     self.status_message = format!(
                         "Geëxporteerd: {} ({} bytes)",
                         path.display(),
-                        self.compiled.bytes.len()
+                        print_compiled.bytes.len()
                     );
                 }
                 Err(e) => {
@@ -315,9 +286,11 @@ impl eframe::App for BonnenPrinterApp {
             if elapsed >= PREVIEW_DEBOUNCE {
                 self.dirty_since = None;
                 self.dispatched_revision = self.pending_revision;
-                let doc = self.active_doc().clone();
-                self.worker
-                    .submit(self.pending_revision, doc, self.profile.clone());
+                self.worker.submit(
+                    self.pending_revision,
+                    self.doc.clone(),
+                    self.profile.clone(),
+                );
             } else {
                 ctx.request_repaint_after(PREVIEW_DEBOUNCE - elapsed);
             }
@@ -325,7 +298,7 @@ impl eframe::App for BonnenPrinterApp {
 
         let is_updating = self.completed_revision < self.pending_revision;
 
-        // Top header bar: Workspace tabs + clean grouped menus + primary Print CTA
+        // Top header bar
         egui::TopBottomPanel::top("top_bar")
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
@@ -336,22 +309,7 @@ impl eframe::App for BonnenPrinterApp {
                     ui.label(egui::RichText::new("Bonnen-printer").heading().strong());
                     ui.separator();
 
-                    // Prominent workspace switcher
-                    for ws in WorkspaceId::ALL {
-                        let active = self.workspace == ws;
-                        let resp = ui.selectable_label(
-                            active,
-                            egui::RichText::new(ws.label_nl()).strong(),
-                        );
-                        if resp.on_hover_text(ws.tooltip_nl()).clicked() && !active {
-                            self.workspace = ws;
-                            self.dispatch_recompile_now();
-                        }
-                    }
-
-                    ui.separator();
-
-                    ui.menu_button("Bestand", |ui| {
+                    ui.menu_button("Bestand ▾", |ui| {
                         if ui.button("Nieuw (Ctrl+N)").clicked() {
                             self.load_template(Document::default(), "Leeg document");
                             ui.close_menu();
@@ -371,7 +329,7 @@ impl eframe::App for BonnenPrinterApp {
                         }
                     });
 
-                    ui.menu_button("Sjablonen", |ui| {
+                    ui.menu_button("Sjablonen ▾", |ui| {
                         if ui.button("Kassabon (voorbeeld)").clicked() {
                             self.load_template(template_kassabon(), "Kassabon");
                             ui.close_menu();
@@ -396,7 +354,7 @@ impl eframe::App for BonnenPrinterApp {
                         }
                     });
 
-                    ui.menu_button("Weergave", |ui| {
+                    ui.menu_button("Weergave ▾", |ui| {
                         if ui
                             .checkbox(&mut self.ui_prefs.dark_mode, "Donkere modus")
                             .changed()
@@ -473,58 +431,37 @@ impl eframe::App for BonnenPrinterApp {
                     ui.label(&self.status_message);
                     ui.separator();
                     ui.weak(format!(
-                        "Werkruimte: {} | {} blokken | {} bytes",
-                        self.workspace.label_nl(),
+                        "{} | {} blokken | {} bytes",
+                        self.profile.codepage.label_nl(),
                         self.doc.blocks.len(),
                         self.compiled.bytes.len()
                     ));
                 });
             });
 
-        // Left panel: Active workspace editor
-        egui::SidePanel::left("workspace_editor_panel")
+        // Left panel: Block editor
+        egui::SidePanel::left("block_editor_panel")
             .default_width(430.0)
             .min_width(340.0)
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
                     .inner_margin(egui::Margin::same(12)),
             )
-            .show(ctx, |ui| match self.workspace {
-                WorkspaceId::Editor => {
-                    let events = show_block_editor(
-                        ui,
-                        &mut self.doc,
-                        &self.profile,
-                        &mut self.selected_block,
-                    );
-                    if events.changed {
-                        self.schedule_recompile();
-                    }
-                    if events.request_add_image {
-                        self.handle_add_image();
-                    }
-                    if let Some(target) = events.request_symbol_picker_for_block {
-                        self.symbol_picker_target = Some(target);
-                    }
+            .show(ctx, |ui| {
+                let events = show_block_editor(
+                    ui,
+                    &mut self.doc,
+                    &self.profile,
+                    &mut self.selected_block,
+                );
+                if events.changed {
+                    self.schedule_recompile();
                 }
-                WorkspaceId::Puzzles => {
-                    let ev = show_puzzles_workspace(ui, &mut self.puzzles_state);
-                    if ev.doc_changed {
-                        self.dispatch_recompile_now();
-                    }
-                    if ev.request_print {
-                        self.handle_print();
-                    }
-                    if ev.request_send_to_editor {
-                        self.doc
-                            .blocks
-                            .extend(self.puzzles_state.doc.blocks.clone());
-                        self.selected_block = self.doc.blocks.len().checked_sub(1);
-                        self.workspace = WorkspaceId::Editor;
-                        self.dispatch_recompile_now();
-                        self.status_message =
-                            "Sudoku toegevoegd aan het Editor-document.".into();
-                    }
+                if events.request_add_image {
+                    self.handle_add_image();
+                }
+                if let Some(target) = events.request_symbol_picker_for_block {
+                    self.symbol_picker_target = Some(target);
                 }
             });
 

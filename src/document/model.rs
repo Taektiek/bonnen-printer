@@ -7,6 +7,7 @@ use crate::protocol::commands::FontKind;
 use crate::protocol::custom_chars::CustomGlyphBank;
 use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions};
 use crate::protocol::math::MathSyntax;
+use crate::puzzles::sudoku::{SudokuDifficulty, next_random_seed};
 
 pub const DOCUMENT_SCHEMA_VERSION: u32 = 1;
 
@@ -239,8 +240,40 @@ impl Default for MathBlock {
     }
 }
 
+/// Sudoku puzzle block embedded directly in a document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SudokuBlock {
+    pub title: String,
+    pub difficulty: SudokuDifficulty,
+    pub include_solution: bool,
+    /// Hide the puzzle grid in the on-screen preview so the user can't peek before printing.
+    pub hide_in_preview: bool,
+    /// When true, keep the exact same seed after printing instead of auto-regenerating.
+    pub fixed_seed: bool,
+    pub seed: u64,
+}
+
+impl Default for SudokuBlock {
+    fn default() -> Self {
+        Self {
+            title: "SUDOKU".into(),
+            difficulty: SudokuDifficulty::Medium,
+            include_solution: false,
+            hide_in_preview: false,
+            fixed_seed: false,
+            seed: next_random_seed(1),
+        }
+    }
+}
+
+impl SudokuBlock {
+    pub fn regenerate(&mut self) {
+        self.seed = next_random_seed(self.seed.wrapping_add(1));
+    }
+}
+
 /// Extensible document block enum.
-/// New features (e.g. Barcode, QR, Table) plug in cleanly as new variants.
+/// New features (e.g. Barcode, QR, Table, more Puzzles) plug in cleanly as new variants.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum DocumentBlock {
@@ -248,6 +281,7 @@ pub enum DocumentBlock {
     KeyValue(KeyValueBlock),
     Image(ImageBlock),
     Math(MathBlock),
+    Sudoku(SudokuBlock),
     Divider(DividerBlock),
     Feed { lines: u8 },
     LineSpacing { spacing: LineSpacing },
@@ -262,6 +296,7 @@ impl DocumentBlock {
             Self::KeyValue(_) => "Artikel / Regel (L+R)",
             Self::Image(_) => "Afbeelding",
             Self::Math(_) => "Wiskundeformule",
+            Self::Sudoku(_) => "Puzzel: Sudoku",
             Self::Divider(_) => "Scheidingslijn",
             Self::Feed { .. } => "Witruimte (regels)",
             Self::LineSpacing { .. } => "Regelafstand",

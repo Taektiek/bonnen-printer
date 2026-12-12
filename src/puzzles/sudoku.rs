@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
@@ -11,7 +14,7 @@ use crate::protocol::commands::FontKind;
 use crate::protocol::graphics::{DitherAlgorithm, GraphicsDensity, ImageProcessOptions};
 use crate::simulator::font5x7::glyph_columns_msb_top;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum SudokuDifficulty {
     Easy,
     #[default]
@@ -169,6 +172,36 @@ pub fn count_solutions(board: &mut [[u8; 9]; 9], limit: usize) -> usize {
         }
     }
     total
+}
+
+static SUDOKU_CACHE: OnceLock<Mutex<HashMap<(SudokuDifficulty, u64), SudokuPuzzle>>> =
+    OnceLock::new();
+
+/// Generate a fresh pseudo-random seed from wall-clock time + salt.
+pub fn next_random_seed(salt: u64) -> u64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x1234_5678);
+    (nanos ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15)) % 1_000_000
+}
+
+/// Cached version of `generate_sudoku` so repeated compiles with the same seed are instant.
+pub fn generate_sudoku_cached(difficulty: SudokuDifficulty, seed: u64) -> SudokuPuzzle {
+    let cache = SUDOKU_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(p) = guard.get(&(difficulty, seed)) {
+            return p.clone();
+        }
+    }
+    let puzzle = generate_sudoku(difficulty, seed);
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 64 {
+            guard.clear();
+        }
+        guard.insert((difficulty, seed), puzzle.clone());
+    }
+    puzzle
 }
 
 /// Generate a valid 9×9 Sudoku with a guaranteed unique solution.
