@@ -993,6 +993,115 @@ fn carve_patch_capped(
     (trials, removed)
 }
 
+/// Final polish pass over all remaining clues:
+///   1. Remove 1 clue from every completely-filled region (O(N), always Tier-1
+///      deducible: size-1 is trivially 1, size k>=2 has k-1 distinct clues forcing
+///      the remaining cell).
+///   2. Run parallel, race-free 2-color band waves over ALL remaining clues,
+///      removing any clue that `deductive_solve` can still deduce inside a local
+///      `halo`-row window (which mathematically guarantees global deductive
+///      solvability and uniqueness since cut-window rules are sound).
+fn polish_remove_clues(
+    board: &Board,
+    flags: &[AtomicBool],
+    solution: &[u8],
+    max_tier: u8,
+    halo: usize,
+    rng: &mut Rng,
+    workers: usize,
+) -> usize {
+    let h = board.h;
+    let w = board.w;
+    let mut total_removed = 0usize;
+
+    // Step 1: O(N) guarantee — no region starts completely filled in.
+    for cells in &board.region_cells {
+        if !cells.is_empty() && cells.iter().all(|&u| flags[u as usize].load(Ordering::Relaxed)) {
+            let pick = cells[rng.below(cells.len())];
+            flags[pick as usize].store(false, Ordering::Relaxed);
+            total_removed += 1;
+        }
+    }
+
+    // Step 2: Parallel race-free 2-color band waves over all remaining clues.
+    // Band height > 2 * halo ensures concurrent windows in the same wave never overlap.
+    let band_h = 2 * halo + 2;
+    let workers = workers.max(1);
+    for pass in 0..3 {
+        let mut cells: Vec<u32> = (0..board.n() as u32)
+            .filter(|&u| flags[u as usize].load(Ordering::Relaxed))
+            .collect();
+        if cells.is_empty() {
+            break;
+        }
+        rng.shuffle(&mut cells);
+        let base_seed = rng.next_u64();
+        let removed_pass = std::thread::scope(|s| {
+            let mut sum = 0usize;
+            for wave in 0..2 {
+                let mut handles = Vec::new();
+                for tid in 0..workers {
+                    let mine: Vec<u32> = cells
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .filter(|(i, g)| {
+                            let band = (*g as usize / w) / band_h;
+                            band % 2 == wave && i % workers == tid
+                        })
+                        .map(|(_, g)| g)
+                        .collect();
+                    if mine.is_empty() {
+                        continue;
+                    }
+                    handles.push(s.spawn(move || {
+                        let mut removed = 0usize;
+                        for g in mine {
+                            if !flags[g as usize].load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            let (r, c) = ((g as usize) / w, (g as usize) % w);
+                            let p = Patch {
+                                r0: r,
+                                c0: c,
+                                r1: r,
+                                c1: c,
+                                wr0: r.saturating_sub(halo),
+                                wc0: 0,
+                                wr1: (r + halo).min(h - 1),
+                                wc1: w - 1,
+                            };
+                            flags[g as usize].store(false, Ordering::Relaxed);
+                            let (sub, map) = window_board(board, &p);
+                            let clues = window_clues(board, &map, flags, solution);
+                            let st = deductive_solve(&sub, &clues, max_tier);
+                            let local_g = ((r - p.wr0) * w + c) as u32;
+                            let ok = !st.contradiction
+                                && st.value_of(local_g) == Some(solution[g as usize]);
+                            if ok {
+                                removed += 1;
+                            } else {
+                                flags[g as usize].store(true, Ordering::Relaxed);
+                            }
+                        }
+                        let _ = (pass, base_seed);
+                        removed
+                    }));
+                }
+                for hnd in handles {
+                    sum += hnd.join().unwrap();
+                }
+            }
+            sum
+        });
+        total_removed += removed_pass;
+        if removed_pass == 0 {
+            break;
+        }
+    }
+    total_removed
+}
+
 /// Re-attempt clue removal in overly dense blocks using a wider halo.
 fn balance_round_tall(
     board: &Board,
@@ -1342,42 +1451,17 @@ pub fn generate_tall(h: usize, w: usize, seed: u64, cfg: &TallConfig) -> Result<
         }
     }
 
-    // Sparse fill pass: lift any overly sparse 8x8 blocks to density_floor.
-    let mut filled = 0usize;
-    {
-        let block = 8;
-        let mut r = 0;
-        while r < h {
-            let mut c = 0;
-            while c < w {
-                let r1 = (r + block).min(h);
-                let c1 = (c + block).min(w);
-                let mut cnt = 0usize;
-                let mut open: Vec<u32> = Vec::new();
-                for rr in r..r1 {
-                    for cc in c..c1 {
-                        let g = (rr * w + cc) as u32;
-                        if flags[g as usize].load(Ordering::Relaxed) {
-                            cnt += 1;
-                        } else {
-                            open.push(g);
-                        }
-                    }
-                }
-                let tot = (r1 - r) * (c1 - c);
-                let need = ((cfg.density_floor * tot as f64) as usize).saturating_sub(cnt);
-                if !open.is_empty() && need > 0 {
-                    rng.shuffle(&mut open);
-                    for &g in open.iter().take(need) {
-                        flags[g as usize].store(true, Ordering::Relaxed);
-                        filled += 1;
-                    }
-                }
-                c += block;
-            }
-            r += block;
-        }
-    }
+    // Final polish pass: remove 1 clue from any completely-filled region, then
+    // try removing every remaining clue via local-window deductive verification.
+    let polished = polish_remove_clues(
+        &board,
+        &flags,
+        &solution,
+        cfg.max_tier,
+        cfg.halo + 6,
+        &mut rng,
+        workers,
+    );
     let carve_ms = tc.elapsed().as_millis();
 
     let clues: Vec<Option<u8>> = (0..board.n())
@@ -1440,7 +1524,7 @@ pub fn generate_tall(h: usize, w: usize, seed: u64, cfg: &TallConfig) -> Result<
             verify_ms,
             total_ms: t0.elapsed().as_millis(),
             trials,
-            removed: (removed + balanced).saturating_sub(filled + repaired),
+            removed: (removed + balanced + polished).saturating_sub(repaired),
             tier_counts: st.tier_counts,
             max_tier: st.max_tier,
         },
