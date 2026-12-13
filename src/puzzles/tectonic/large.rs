@@ -44,7 +44,7 @@ impl Default for LargeConfig {
 /// patch's core cells, and halo cells always count as given (as in the
 /// sequential row-major order, where later patches' halos are still clued).
 /// Returns (trials, removed) and writes the final core flags into `flags`.
-fn carve_patch(
+pub(crate) fn carve_patch(
     board: &Board,
     p: &Patch,
     flags: &[AtomicBool],
@@ -326,10 +326,17 @@ pub fn generate_large(
     super::reshape::value_shuffle(h, w, &board.region, &mut solution, &mut rng, 20 * h * w);
     let reshape_ms = tr.elapsed().as_millis();
 
-    // NB: `board` still holds pre-reshape region_cells/region_size, so the
-    // validity check must run on a freshly built Board (as below).
+    debug_assert!(board.is_valid_solution(&solution));
     board = Board::new(h, w, board.region.clone());
     debug_assert!(board.is_valid_solution(&solution));
+    // Small boards: re-roll the witness with budgeted randomized solving so
+    // values don't keep the period-2 constructive pattern.
+    if h * w <= 400 {
+        if let Some(s) = super::exact::solve_random_budgeted(&board, &mut rng, 3000, 300) {
+            solution = s;
+        }
+        debug_assert!(board.is_valid_solution(&solution));
+    }
 
     let ps = patches(h, w, cfg.core, cfg.halo);
     let _ncols = (w + cfg.core - 1) / cfg.core;
@@ -379,6 +386,29 @@ pub fn generate_large(
         eprintln!("[dbg] after carve: min={:.0}% avg={:.0}% max={:.0}%", mn * 100.0, avg * 100.0, mx * 100.0);
     }
 
+    finish_tail(board, solution, flags, cfg, seed, t0, reshape_ms, carve_ms, trials, removed)
+}
+
+/// Shared tail: balance density, repair deductive solvability, optional exact
+/// uniqueness verification, then assemble + grade the puzzle.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_tail(
+    board: Board,
+    solution: Vec<u8>,
+    flags: Vec<AtomicBool>,
+    cfg: &LargeConfig,
+    seed: u64,
+    t0: Instant,
+    reshape_ms: u128,
+    carve_ms: u128,
+    trials: usize,
+    removed: usize,
+) -> Result<Puzzle, String> {
+    let h = board.h;
+    let w = board.w;
+    let mut rng = Rng::new(seed.wrapping_add(0xF17A));
+    let ps = patches(h, w, cfg.core, cfg.halo);
+    let workers = cfg.workers.max(1).min(ps.len());
     // Balance: even out clue density — re-attempt removals in overly dense
     // blocks with a wider halo until no block exceeds the cap.
     let tb = Instant::now();

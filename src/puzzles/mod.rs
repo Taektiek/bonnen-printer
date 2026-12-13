@@ -114,10 +114,14 @@ mod tests {
         // Solution satisfies all Suguru rules and clues match it
         assert!(validate_suguru(&p));
 
-        // Unique: deductively solvable (large pipeline guarantee) and the exact
-        // solver agrees there is exactly one solution
+        // Unique: deductively solvable and the exact solver agrees there is
+        // exactly one solution, with high 3x3 pattern diversity (tall pipeline)
         assert!(deductively_solvable(&p));
         assert_eq!(count_suguru_solutions(&p, 2), 1);
+        assert!(
+            super::tectonic::tall::div3(&p.solution, p.height, p.size) > 0.8,
+            "expected high 3x3 value diversity from the new tall generator"
+        );
 
         // Tall rectangular PNG renders and decodes
         let png = render_suguru_png(&p, false, 26);

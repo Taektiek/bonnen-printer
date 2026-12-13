@@ -70,6 +70,20 @@ fn connected(h: usize, w: usize, cells: &[u32]) -> bool {
 /// Re-solve the values of the cells in `affected` given the fixed `value` of
 /// all other cells. `region_cells` must list the cells of every region.
 /// Returns a full value vector or None.
+/// Public wrapper so other modules can re-solve arbitrary cell sets.
+pub fn local_resolve_pub(
+    h: usize,
+    w: usize,
+    n8: &[Vec<u32>],
+    region: &[u32],
+    region_cells: &[Vec<u32>],
+    value: &[u8],
+    affected: &[u32],
+    rng: &mut Rng,
+) -> Option<Vec<(u32, u8)>> {
+    local_resolve(h, w, n8, region, region_cells, value, affected, rng)
+}
+
 fn local_resolve(
     h: usize,
     w: usize,

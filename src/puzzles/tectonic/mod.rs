@@ -1,8 +1,12 @@
 //! Adapted from the external tectonic-rs generator (std-only, no deps).
 //! Modules copied verbatim except `crate::` rewritten to `super::`.
 
+#![allow(dead_code)]
+
+pub mod band;
 pub mod carve;
 pub mod construct;
+pub mod cpsolve;
 pub mod deductive;
 pub mod exact;
 pub mod generate;
@@ -10,8 +14,10 @@ pub mod large;
 pub mod model;
 pub mod partition;
 pub mod patch;
+pub mod patchgen;
 pub mod reshape;
 pub mod rng;
+pub mod tall;
 
 #[cfg(test)]
 

@@ -10,10 +10,13 @@ use std::sync::{Mutex, OnceLock};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
+use super::tectonic::band;
 use super::tectonic::deductive::deductive_solve;
 use super::tectonic::exact;
-use super::tectonic::large::{generate_large, LargeConfig};
+use super::tectonic::large::LargeConfig;
 use super::tectonic::model::Board;
+use super::tectonic::patchgen::generate_patches;
+use super::tectonic::tall::{generate_tall, TallConfig};
 use crate::simulator::font5x7::glyph_columns_msb_top;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -83,20 +86,23 @@ fn to_board(p: &SuguruPuzzle) -> Board {
 }
 
 /// Generate a valid Suguru (Tectonic) puzzle with a unique solution, using the
-/// scalable tectonic pipeline (constructive witness + patch-parallel carving +
-/// deductive repair, which guarantees a unique, deductively solvable puzzle).
+/// new tectonic-rs `tall` pipeline (organic diverse-size region partitioning +
+/// witness-anchored beam frontier DP + parallel carving + exact DP uniqueness
+/// verification) for tall boards (height >= 12), and `patchgen` for smaller ones.
 pub fn generate_suguru(size: usize, difficulty: SuguruDifficulty, seed: u64) -> SuguruPuzzle {
     let (w, h) = dims(size);
     let cfg = LargeConfig {
         max_tier: difficulty.max_tier(),
-        core: 10,
-        halo: 6,
-        workers: 4,
-        reshape_iters_per_cell: 100,
         exact_verify: false,
+        ..Default::default()
     };
-    let p = generate_large(h, w, seed, &cfg)
-        .unwrap_or_else(|e| panic!("tectonic generation failed for {w}x{h} seed {seed}: {e}"));
+    let p = if h.min(w) <= band::MAX_DP_WIDTH && h.max(w) >= 12 {
+        let tcfg = TallConfig::from(&cfg);
+        generate_tall(h, w, seed, &tcfg)
+    } else {
+        generate_patches(h, w, seed, &cfg)
+    }
+    .unwrap_or_else(|e| panic!("tectonic generation failed for {w}x{h} seed {seed}: {e}"));
     let b = &p.board;
     SuguruPuzzle {
         size: w,
