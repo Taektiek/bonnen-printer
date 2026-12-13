@@ -91,15 +91,18 @@ fn to_board(p: &SuguruPuzzle) -> Board {
 /// verification) for tall boards (height >= 12), and `patchgen` for smaller ones.
 pub fn generate_suguru(size: usize, difficulty: SuguruDifficulty, seed: u64) -> SuguruPuzzle {
     let (w, h) = dims(size);
-    let cfg = LargeConfig {
-        max_tier: difficulty.max_tier(),
-        exact_verify: false,
-        ..Default::default()
-    };
     let p = if h.min(w) <= band::MAX_DP_WIDTH && h.max(w) >= 12 {
-        let tcfg = TallConfig::from(&cfg);
+        let tcfg = TallConfig {
+            max_tier: difficulty.max_tier(),
+            ..Default::default()
+        };
         generate_tall(h, w, seed, &tcfg)
     } else {
+        let cfg = LargeConfig {
+            max_tier: difficulty.max_tier(),
+            exact_verify: false,
+            ..Default::default()
+        };
         generate_patches(h, w, seed, &cfg)
     }
     .unwrap_or_else(|e| panic!("tectonic generation failed for {w}x{h} seed {seed}: {e}"));

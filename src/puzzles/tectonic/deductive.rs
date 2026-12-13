@@ -62,9 +62,11 @@ pub fn deductive_solve(board: &Board, clues: &[Option<u8>], max_tier: u8) -> Ded
                 let cells = &board.region_cells[reg];
                 let size = board.region_size[reg];
                 // A region cut by a window boundary may legitimately have its
-                // holder of value d outside the window: only a *complete*
-                // region with no holder is a contradiction.
-                let complete = cells.len() as u32 == size;
+                // holder of value d outside the window: hidden singles and
+                // missing-holder contradictions are ONLY sound on complete regions.
+                if cells.len() as u32 != size {
+                    continue;
+                }
                 for d in 1..=size as u8 {
                     let bit = 1u8 << (d - 1);
                     let mut holder: Option<u32> = None;
@@ -75,7 +77,7 @@ pub fn deductive_solve(board: &Board, clues: &[Option<u8>], max_tier: u8) -> Ded
                             holder = Some(u);
                         }
                     }
-                    if cnt == 0 && complete {
+                    if cnt == 0 {
                         return DeductiveStats {
                             solved: false,
                             contradiction: true,
@@ -103,7 +105,11 @@ pub fn deductive_solve(board: &Board, clues: &[Option<u8>], max_tier: u8) -> Ded
             for reg in 0..board.region_cells.len() {
                 let cells = &board.region_cells[reg];
                 let size = board.region_size[reg];
-                let complete = cells.len() as u32 == size;
+                // Pointing is only sound when ALL cells of the region are inside
+                // the (sub-)board; otherwise `d` could live in an out-of-window cell.
+                if cells.len() as u32 != size {
+                    continue;
+                }
                 for d in 1..=size as u8 {
                     let bit = 1u8 << (d - 1);
                     let holders: Vec<u32> = cells
@@ -111,7 +117,7 @@ pub fn deductive_solve(board: &Board, clues: &[Option<u8>], max_tier: u8) -> Ded
                         .copied()
                         .filter(|&u| domains[u as usize] & bit != 0)
                         .collect();
-                    if holders.is_empty() && complete {
+                    if holders.is_empty() {
                         return DeductiveStats {
                             solved: false,
                             contradiction: true,
@@ -119,9 +125,6 @@ pub fn deductive_solve(board: &Board, clues: &[Option<u8>], max_tier: u8) -> Ded
                             max_tier: max_tier_seen,
                             domains,
                         };
-                    }
-                    if holders.is_empty() {
-                        continue;
                     }
                     // Common King's neighbors of all holders, outside this region.
                     let mut common: Option<Vec<u32>> = None;

@@ -8,7 +8,7 @@
 use super::band::{count_solutions, sample_witness_beam, MAX_DP_WIDTH};
 use super::deductive::deductive_solve;
 use super::generate::{Difficulty, GenStats, Puzzle};
-use super::large::{carve_patch, density_stats, LargeConfig};
+use super::large::{density_stats, LargeConfig};
 use super::model::Board;
 use super::patch::{patches, window_board, window_clues, Patch};
 use super::reshape::local_resolve_pub;
@@ -35,14 +35,14 @@ impl Default for TallConfig {
     fn default() -> Self {
         TallConfig {
             max_tier: 4,
-            core: 20,
-            halo: 6,
+            core: 16,
+            halo: 8,
             workers: 8,
             beam_width: 4096,
             pair_passes_per_cell: 4,
             reshape_iters_per_cell: 5,
-            density_cap: 0.60,
-            density_floor: 0.32,
+            density_cap: 0.45,
+            density_floor: 0.28,
         }
     }
 }
@@ -843,25 +843,29 @@ fn construct_diverse_stitched(
 }
 
 /// Carve one patch's core cells reading LIVE flags in its halo (used in Wave 1
-/// after Wave 0 bands are already carved). Requires the entire window to remain
-/// deductively solvable so removing a core cell never breaks a Wave-0 deduction
-/// in the adjacent halo.
+/// after Wave 0 bands are already carved).
+///
+/// Crucially, we baseline which cells in the window are deductively solvable
+/// *before* carving this core: if a Wave-0 halo cell needed a clue outside this
+/// truncated window, it won't falsely block carving the entire Wave-1 core!
+/// A removal is accepted iff the removed cell itself is deduced AND no
+/// previously-solvable cell in the window loses its deduction.
 fn carve_patch_live(
     board: &Board,
     p: &Patch,
     flags: &[AtomicBool],
     solution: &[u8],
     max_tier: u8,
+    min_clue_frac: f64,
     rng: &mut Rng,
 ) -> (usize, usize) {
     let (sub, map) = window_board(board, p);
+    let win_sol: Vec<u8> = map.iter().map(|&g| solution[g as usize]).collect();
     let ww = p.wc1 - p.wc0 + 1;
     let local_of = |g: u32| -> u32 {
         let (r, c) = ((g as usize) / board.w, (g as usize) % board.w);
         ((r - p.wr0) * ww + (c - p.wc0)) as u32
     };
-    // Read live flags everywhere in the window, but pin the outermost 1-row
-    // boundary of the window (if not on board edge) so outer-cut regions stay grounded.
     let mut local: Vec<bool> = map
         .iter()
         .map(|&g| {
@@ -870,11 +874,33 @@ fn carve_patch_live(
             on_outer_cut || flags[g as usize].load(Ordering::Relaxed)
         })
         .collect();
+
+    // Baseline: which window cells are solvable before we touch this core?
+    let init_clues: Vec<Option<u8>> = map
+        .iter()
+        .enumerate()
+        .map(|(i, &gg)| if local[i] { Some(solution[gg as usize]) } else { None })
+        .collect();
+    let base_st = deductive_solve(&sub, &init_clues, max_tier);
+    let was_solved: Vec<bool> = (0..map.len())
+        .map(|i| base_st.value_of(i as u32) == Some(win_sol[i]))
+        .collect();
+
     let mut order = p.core_cells(board.w);
+    let core_total = order.len();
+    let min_keep = (core_total as f64 * min_clue_frac).round() as usize;
+    let mut core_clued = order
+        .iter()
+        .filter(|&&g| local[local_of(g) as usize])
+        .count();
+
     rng.shuffle(&mut order);
     let mut trials = 0usize;
     let mut removed = 0usize;
     for g in order {
+        if core_clued <= min_keep {
+            break;
+        }
         let li = local_of(g) as usize;
         if !local[li] {
             continue;
@@ -887,8 +913,75 @@ fn carve_patch_live(
             .map(|(i, &gg)| if local[i] { Some(solution[gg as usize]) } else { None })
             .collect();
         let st = deductive_solve(&sub, &clues, max_tier);
-        if !st.contradiction && st.solved {
+        let ok = !st.contradiction
+            && st.value_of(li as u32) == Some(win_sol[li])
+            && (0..map.len()).all(|i| !was_solved[i] || st.value_of(i as u32) == Some(win_sol[i]));
+        if ok {
             removed += 1;
+            core_clued -= 1;
+        } else {
+            local[li] = true;
+        }
+    }
+    for g in p.core_cells(board.w) {
+        let li = local_of(g) as usize;
+        flags[g as usize].store(local[li], Ordering::Relaxed);
+    }
+    (trials, removed)
+}
+
+/// Wave-0 patch carving with a soft clue-density floor (`min_clue_frac`) so no
+/// band is over-carved into an empty desert.
+fn carve_patch_capped(
+    board: &Board,
+    p: &Patch,
+    flags: &[AtomicBool],
+    solution: &[u8],
+    max_tier: u8,
+    min_clue_frac: f64,
+    rng: &mut Rng,
+) -> (usize, usize) {
+    let (sub, map) = window_board(board, p);
+    let win_sol: Vec<u8> = map.iter().map(|&g| solution[g as usize]).collect();
+    let ww = p.wc1 - p.wc0 + 1;
+    let local_of = |g: u32| -> u32 {
+        let (r, c) = ((g as usize) / board.w, (g as usize) % board.w);
+        ((r - p.wr0) * ww + (c - p.wc0)) as u32
+    };
+    let mut local: Vec<bool> = map
+        .iter()
+        .map(|&g| {
+            let (r, c) = ((g as usize) / board.w, (g as usize) % board.w);
+            let in_core = r >= p.r0 && r <= p.r1 && c >= p.c0 && c <= p.c1;
+            !in_core || flags[g as usize].load(Ordering::Relaxed)
+        })
+        .collect();
+    let mut order = p.core_cells(board.w);
+    let min_keep = (order.len() as f64 * min_clue_frac).round() as usize;
+    let mut core_clued = order.len();
+    rng.shuffle(&mut order);
+    let mut trials = 0usize;
+    let mut removed = 0usize;
+    for g in order {
+        if core_clued <= min_keep {
+            break;
+        }
+        let li = local_of(g) as usize;
+        if !local[li] {
+            continue;
+        }
+        local[li] = false;
+        trials += 1;
+        let clues: Vec<Option<u8>> = map
+            .iter()
+            .enumerate()
+            .map(|(i, &gg)| if local[i] { Some(solution[gg as usize]) } else { None })
+            .collect();
+        let st = deductive_solve(&sub, &clues, max_tier);
+        let ok = !st.contradiction && st.value_of(li as u32) == Some(win_sol[li]);
+        if ok {
+            removed += 1;
+            core_clued -= 1;
         } else {
             local[li] = true;
         }
@@ -1082,8 +1175,8 @@ pub fn generate_tall(h: usize, w: usize, seed: u64, cfg: &TallConfig) -> Result<
     debug_assert!(board.is_valid_solution(&solution));
 
     // Phase 3: 2-wave parallel per-band deductive carving (even bands, then odd
-    // bands). Checking `st.solved` on the window (with outer halo border pinned)
-    // ensures removals in Wave 1 never invalidate deductions made in Wave 0.
+    // bands), respecting a soft floor (`density_floor`) per band so clues stay
+    // evenly distributed with no empty deserts and no dense bricks.
     let tc = Instant::now();
     let ps = patches(h, w, cfg.core, cfg.halo);
     let flags: Vec<AtomicBool> = (0..board.n()).map(|_| AtomicBool::new(true)).collect();
@@ -1107,6 +1200,7 @@ pub fn generate_tall(h: usize, w: usize, seed: u64, cfg: &TallConfig) -> Result<
                     continue;
                 }
                 let cfg_tier = cfg.max_tier;
+                let floor = cfg.density_floor;
                 handles.push(s.spawn(move || {
                     let mut rng = Rng::new(
                         seed ^ ((wave * 1009 + tid) as u64).wrapping_mul(0xA076_1D64_78BD_642F),
@@ -1115,9 +1209,25 @@ pub fn generate_tall(h: usize, w: usize, seed: u64, cfg: &TallConfig) -> Result<
                     let mut r = 0usize;
                     for p in mine {
                         let (a, b) = if wave == 0 {
-                            carve_patch(board_ref, p, flags_ref, sol_ref, cfg_tier, &mut rng)
+                            carve_patch_capped(
+                                board_ref,
+                                p,
+                                flags_ref,
+                                sol_ref,
+                                cfg_tier,
+                                floor,
+                                &mut rng,
+                            )
                         } else {
-                            carve_patch_live(board_ref, p, flags_ref, sol_ref, cfg_tier, &mut rng)
+                            carve_patch_live(
+                                board_ref,
+                                p,
+                                flags_ref,
+                                sol_ref,
+                                cfg_tier,
+                                floor,
+                                &mut rng,
+                            )
                         };
                         t += a;
                         r += b;
@@ -1174,18 +1284,18 @@ pub fn generate_tall(h: usize, w: usize, seed: u64, cfg: &TallConfig) -> Result<
         }
     }
 
-    // Balance pass: reduce density in overly dense 10x10 blocks while keeping
+    // Balance pass: reduce density in overly dense 8x8 blocks while keeping
     // the entire window deductively solved.
     let mut balanced = 0usize;
-    for _ in 0..8 {
+    for _ in 0..10 {
         let rem_now = balance_round_tall(
             &board,
             &flags,
             &solution,
             cfg.max_tier,
-            10,
+            8,
             cfg.density_cap,
-            cfg.halo + 6,
+            cfg.halo + 8,
             &mut rng,
             workers,
         );
@@ -1232,10 +1342,10 @@ pub fn generate_tall(h: usize, w: usize, seed: u64, cfg: &TallConfig) -> Result<
         }
     }
 
-    // Sparse fill pass: lift any overly sparse 10x10 blocks to density_floor.
+    // Sparse fill pass: lift any overly sparse 8x8 blocks to density_floor.
     let mut filled = 0usize;
     {
-        let block = 10;
+        let block = 8;
         let mut r = 0;
         while r < h {
             let mut c = 0;
