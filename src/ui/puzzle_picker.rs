@@ -374,37 +374,50 @@ pub fn show_puzzle_picker_modal(
         .min_size(egui::vec2(420.0, 360.0))
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .show(ctx, |ui| {
-            show_picker_filters(ui, filter);
-            ui.separator();
-
-            let bottom_bar_h = 38.0;
-            let scroll_h = (ui.available_height() - bottom_bar_h).max(180.0);
-            egui::ScrollArea::vertical()
-                .id_salt("puzzle_modal_scroll")
-                .max_height(scroll_h)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    let r = show_puzzle_grid(ui, thumbs, selected, filter);
-                    if r.changed {
-                        changed = true;
-                    }
-                    if r.confirmed {
-                        close_now = true;
-                    }
+            egui::TopBottomPanel::top("puzzle_modal_top")
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| {
+                    show_picker_filters(ui, filter);
+                    ui.add_space(6.0);
                 });
 
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.weak(format!("Geselecteerd: {}", selected.label()));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button(egui::RichText::new("Bevestigen").strong())
-                        .clicked()
-                    {
-                        close_now = true;
-                    }
+            egui::TopBottomPanel::bottom("puzzle_modal_bottom")
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.weak(format!("Geselecteerd: {}", selected.label()));
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui
+                                    .button(egui::RichText::new("Bevestigen").strong())
+                                    .clicked()
+                                {
+                                    close_now = true;
+                                }
+                            },
+                        );
+                    });
                 });
-            });
+
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| {
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("puzzle_modal_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let r = show_puzzle_grid(ui, thumbs, selected, filter);
+                            if r.changed {
+                                changed = true;
+                            }
+                            if r.confirmed {
+                                close_now = true;
+                            }
+                        });
+                });
         });
 
     if !keep_open || close_now {
@@ -412,4 +425,43 @@ pub fn show_puzzle_picker_modal(
     }
 
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_puzzle_picker_modal_does_not_grow_vertically() {
+        let ctx = egui::Context::default();
+        let mut open = true;
+        let mut thumbs = ThumbCache::new();
+        let mut selected = PuzzleKind::Sudoku;
+        let mut filter = PuzzlePickerFilter::default();
+
+        let mut heights = Vec::new();
+        for _ in 0..20 {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1280.0, 900.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                show_puzzle_picker_modal(ctx, &mut open, &mut thumbs, &mut selected, &mut filter);
+            });
+            if let Some(rect) = ctx.memory(|m| m.area_rect(egui::Id::new("Puzzel kiezen"))) {
+                heights.push(rect.height());
+            }
+        }
+
+        assert!(heights.len() >= 10, "expected modal area rect to be recorded");
+        let h_early = heights[3];
+        let h_late = *heights.last().unwrap();
+        assert!(
+            (h_late - h_early).abs() < 1.0,
+            "modal height drifted from {h_early} to {h_late}: {heights:?}"
+        );
+    }
 }
