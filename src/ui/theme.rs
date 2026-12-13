@@ -61,10 +61,10 @@ pub fn apply_accessible_style(ctx: &egui::Context, prefs: &UiPreferences) {
     style.visuals = visuals;
 
     let s = prefs.ui_scale.clamp(0.9, 1.4);
-    style.spacing.item_spacing = egui::vec2(8.0 * s, 7.0 * s);
-    style.spacing.button_padding = egui::vec2(10.0 * s, 5.5 * s);
-    style.spacing.interact_size = egui::vec2(40.0 * s, 26.0 * s);
-    style.spacing.indent = 16.0 * s;
+    style.spacing.item_spacing = egui::vec2((8.0 * s).round(), (7.0 * s).round());
+    style.spacing.button_padding = egui::vec2((10.0 * s).round(), (5.5 * s).round());
+    style.spacing.interact_size = egui::vec2((40.0 * s).round(), (26.0 * s).round());
+    style.spacing.indent = (16.0 * s).round();
 
     style.text_styles.insert(
         egui::TextStyle::Heading,

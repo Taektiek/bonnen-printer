@@ -73,6 +73,8 @@ pub struct BonnenPrinterApp {
     settings_open: bool,
     pub status_message: String,
     puzzle_thumbs: crate::ui::puzzle_picker::ThumbCache,
+    puzzle_picker_target: Option<usize>,
+    puzzle_modal_filter: crate::ui::puzzle_picker::PuzzlePickerFilter,
 
     // Async background preview worker state
     worker: PreviewWorker,
@@ -136,6 +138,8 @@ impl BonnenPrinterApp {
             workspace: startup.initial_workspace.unwrap_or(Workspace::Editor),
             puzzle_tab: Default::default(),
             puzzle_thumbs: Default::default(),
+            puzzle_picker_target: None,
+            puzzle_modal_filter: Default::default(),
             settings_open: false,
             status_message: "Gereed — verbonden met Virtuele SP300 (testmodus).".into(),
             worker,
@@ -603,6 +607,9 @@ impl eframe::App for BonnenPrinterApp {
                 if let Some(target) = events.request_symbol_picker_for_block {
                     self.symbol_picker_target = Some(target);
                 }
+                if let Some(target) = events.request_puzzle_picker_for_block {
+                    self.puzzle_picker_target = Some(target);
+                }
             });
         }
 
@@ -678,7 +685,39 @@ impl eframe::App for BonnenPrinterApp {
                 });
         }
 
-        // Center panel: WYSIWYG paper preview (Editor) or one-click Puzzels tab
+        // Right panel in Puzzels workspace: Selected puzzle inspector & Print/PNG/Editor actions
+        if self.workspace == Workspace::Puzzles {
+            egui::SidePanel::right("puzzle_inspector_panel")
+                .default_width(400.0)
+                .min_width(330.0)
+                .max_width(500.0)
+                .frame(
+                    egui::Frame::side_top_panel(&ctx.style())
+                        .inner_margin(egui::Margin::same(12)),
+                )
+                .show(ctx, |ui| {
+                    if let crate::ui::puzzle_tab::PuzzleTabAction::AddToEditor(pb) =
+                        crate::ui::puzzle_tab::show_puzzle_inspector(
+                            ui,
+                            &mut self.puzzle_tab,
+                            &mut self.puzzle_thumbs,
+                            &self.profile,
+                            &mut self.printer_state,
+                            &mut self.status_message,
+                        )
+                    {
+                        let label = pb.kind.label();
+                        self.doc.blocks.push(DocumentBlock::Puzzle(pb));
+                        self.selected_block = Some(self.doc.blocks.len() - 1);
+                        self.workspace = Workspace::Editor;
+                        self.dispatch_recompile_now();
+                        self.status_message =
+                            format!("Puzzel '{label}' toegevoegd aan het Editor-document.");
+                    }
+                });
+        }
+
+        // Center panel: WYSIWYG paper preview (Editor) or visual Puzzels catalog
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(12)),
@@ -688,13 +727,10 @@ impl eframe::App for BonnenPrinterApp {
                     self.preview.show(ui, &self.compiled, is_updating);
                 }
                 Workspace::Puzzles => {
-                    crate::ui::puzzle_tab::show_puzzle_tab(
+                    crate::ui::puzzle_tab::show_puzzle_catalog(
                         ui,
                         &mut self.puzzle_tab,
                         &mut self.puzzle_thumbs,
-                        &self.profile,
-                        &mut self.printer_state,
-                        &mut self.status_message,
                     );
                 }
             });
@@ -702,6 +738,30 @@ impl eframe::App for BonnenPrinterApp {
         // Modal windows
         if show_settings_window(ctx, &mut self.settings_open, &mut self.profile) {
             self.schedule_recompile();
+        }
+
+        if let Some(target_idx) = self.puzzle_picker_target {
+            let mut open = true;
+            if let Some(DocumentBlock::Puzzle(pb)) = self.doc.blocks.get_mut(target_idx) {
+                if crate::ui::puzzle_picker::show_puzzle_picker_modal(
+                    ctx,
+                    &mut open,
+                    &mut self.puzzle_thumbs,
+                    &mut pb.kind,
+                    &mut self.puzzle_modal_filter,
+                ) {
+                    pb.size = 0;
+                    if !pb.fixed_seed {
+                        pb.regenerate();
+                    }
+                    self.schedule_recompile();
+                }
+            } else {
+                open = false;
+            }
+            if !open {
+                self.puzzle_picker_target = None;
+            }
         }
 
         if let Some((block_idx, ch)) = show_symbol_picker_window(

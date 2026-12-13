@@ -21,6 +21,7 @@ pub struct BlockEditorEvents {
     pub changed: bool,
     pub request_add_image: bool,
     pub request_symbol_picker_for_block: Option<usize>,
+    pub request_puzzle_picker_for_block: Option<usize>,
 }
 
 /// Short single-line summary for the scannable block outline list.
@@ -547,7 +548,7 @@ pub fn show_block_editor(
                                     }
                                 }
                                 DocumentBlock::Puzzle(pb) => {
-                                    if edit_puzzle_block(ui, pb, puzzle_thumbs) {
+                                    if edit_puzzle_block(ui, idx, pb, puzzle_thumbs, &mut events) {
                                         events.changed = true;
                                     }
                                 }
@@ -1103,30 +1104,43 @@ fn edit_math_block(ui: &mut egui::Ui, idx: usize, mb: &mut MathBlock) -> bool {
 
 fn edit_puzzle_block(
     ui: &mut egui::Ui,
+    idx: usize,
     pb: &mut PuzzleBlock,
     thumbs: &mut crate::ui::puzzle_picker::ThumbCache,
+    events: &mut BlockEditorEvents,
 ) -> bool {
     let mut changed = false;
 
-    ui.label(egui::RichText::new("Kies een puzzel:").strong());
-    // Live search above the picker; compact scrollable grid below it so the
-    // puzzle settings stay within reach
-    let query = crate::ui::puzzle_picker::puzzle_search_box(ui, "block_editor_search");
-    let picker_changed = egui::ScrollArea::vertical()
-        .id_salt("puzzle_picker_scroll")
-        .max_height(320.0)
-        .auto_shrink([false, false])
+    // Compact selected-puzzle card + modal picker button (no cramped nested scrollbars!)
+    egui::Frame::NONE
+        .fill(ui.visuals().faint_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
-            crate::ui::puzzle_picker::puzzle_picker_grid(ui, thumbs, &mut pb.kind, 2, &query)
-        })
-        .inner;
-    if picker_changed {
-        pb.size = 0; // reset to the new puzzle's default size
-        if !pb.fixed_seed {
-            pb.regenerate();
-        }
-        changed = true;
-    }
+            ui.horizontal(|ui| {
+                crate::ui::puzzle_picker::puzzle_thumb_framed(ui, thumbs, pb.kind, 56.0, 56.0);
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new(pb.kind.label()).strong());
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(pb.kind.blurb())
+                                .small()
+                                .color(ui.visuals().weak_text_color()),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(4.0);
+                    if ui
+                        .small_button("Andere puzzel kiezen…")
+                        .on_hover_text("Opent het visuele puzzeloverzicht met zoekfunctie en filters")
+                        .clicked()
+                    {
+                        events.request_puzzle_picker_for_block = Some(idx);
+                    }
+                });
+            });
+        });
 
     let def = registry::def_for(pb.kind);
 
@@ -1157,30 +1171,28 @@ fn edit_puzzle_block(
 
     if def.sizes().len() > 1 {
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Grootte:");
             let eff = pb.effective_size();
-            egui::ComboBox::from_id_salt("puzzle_size_picker")
-                .selected_text(format!("{eff}×{eff}"))
-                .show_ui(ui, |ui| {
-                    for s in def.sizes() {
-                        if ui
-                            .selectable_value(&mut pb.size, *s, format!("{s}×{s}"))
-                            .changed()
-                        {
-                            if !pb.fixed_seed {
-                                pb.regenerate();
-                            }
-                            changed = true;
-                        }
+            for &s in def.sizes() {
+                if ui
+                    .selectable_label(eff == s, format!("{s}×{s}"))
+                    .clicked()
+                    && eff != s
+                {
+                    pb.size = s;
+                    if !pb.fixed_seed {
+                        pb.regenerate();
                     }
-                });
+                    changed = true;
+                }
+            }
         });
     } else if let Some((min, max)) = def.height_input() {
-        // Free height input (Suguru: width fixed, height manual)
+        // Free height input (Suguru: width fixed, height manual) + quick presets
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.label("Hoogte:");
+        ui.label(format!("Hoogte (breedte vast 8, max {max}):"));
+        ui.horizontal_wrapped(|ui| {
             let mut h = pb.effective_size().clamp(min, max);
             if ui
                 .add(egui::DragValue::new(&mut h).range(min..=max))
@@ -1192,7 +1204,21 @@ fn edit_puzzle_block(
                 }
                 changed = true;
             }
-            ui.weak(format!("(breedte is altijd 8, max {max})"));
+            for preset in [10usize, 20, 40, 80] {
+                if preset >= min
+                    && preset <= max
+                    && ui
+                        .selectable_label(h == preset, format!("{preset}"))
+                        .clicked()
+                    && h != preset
+                {
+                    pb.size = preset;
+                    if !pb.fixed_seed {
+                        pb.regenerate();
+                    }
+                    changed = true;
+                }
+            }
         });
     }
 

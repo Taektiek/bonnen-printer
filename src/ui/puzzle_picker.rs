@@ -1,6 +1,6 @@
-//! Shared visual puzzle picker: a responsive grid of clickable "cards", each with
-//! a preview thumbnail, label and one-line blurb. Used in the block editor and
-//! the Puzzels tab.
+//! Shared visual puzzle picker: search bar + balanced category filter pills +
+//! crisp, evenly spaced card grid (no wasted space, no clipped text).
+//! Used both in the Puzzels workspace tab and as a clean modal picker from the block editor.
 
 use std::collections::HashMap;
 
@@ -11,9 +11,81 @@ use crate::puzzles::registry::{self, PuzzleKind};
 /// Thumbnail textures, keyed by puzzle kind (owned by the app, reused every frame).
 pub type ThumbCache = HashMap<PuzzleKind, egui::TextureHandle>;
 
-const CARD_W: f32 = 150.0;
-const CARD_H: f32 = 172.0;
-const THUMB: f32 = 84.0;
+/// Balanced UI filter groups for the puzzle catalog (avoids 1-card categories).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PuzzleFilterGroup {
+    #[default]
+    All,
+    LogicNumbers,
+    DrawGrid,
+    WordsGames,
+}
+
+impl PuzzleFilterGroup {
+    pub const ALL: [PuzzleFilterGroup; 4] = [
+        Self::All,
+        Self::LogicNumbers,
+        Self::DrawGrid,
+        Self::WordsGames,
+    ];
+
+    pub fn label_nl(self) -> &'static str {
+        match self {
+            Self::All => "Alle",
+            Self::LogicNumbers => "Cijfers & Logica",
+            Self::DrawGrid => "Tekenen & Raster",
+            Self::WordsGames => "Woord & Spel",
+        }
+    }
+
+    pub fn matches(self, kind: PuzzleKind) -> bool {
+        match self {
+            Self::All => true,
+            Self::LogicNumbers => matches!(
+                kind,
+                PuzzleKind::Sudoku
+                    | PuzzleKind::Suguru
+                    | PuzzleKind::Hitori
+                    | PuzzleKind::Shikaku
+            ),
+            Self::DrawGrid => matches!(kind, PuzzleKind::Nonogram | PuzzleKind::Nurikabe),
+            Self::WordsGames => matches!(kind, PuzzleKind::WordSearch | PuzzleKind::Bingo),
+        }
+    }
+
+    pub fn group_for(kind: PuzzleKind) -> Self {
+        match kind {
+            PuzzleKind::Sudoku
+            | PuzzleKind::Suguru
+            | PuzzleKind::Hitori
+            | PuzzleKind::Shikaku => Self::LogicNumbers,
+            PuzzleKind::Nonogram | PuzzleKind::Nurikabe => Self::DrawGrid,
+            PuzzleKind::WordSearch | PuzzleKind::Bingo => Self::WordsGames,
+        }
+    }
+}
+
+/// Persistent filter state for a puzzle picker instance.
+#[derive(Debug, Clone, Default)]
+pub struct PuzzlePickerFilter {
+    pub query: String,
+    pub group: PuzzleFilterGroup,
+}
+
+/// Outcome of rendering the puzzle picker grid for one frame.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PickerResult {
+    /// True if the selected `PuzzleKind` changed.
+    pub changed: bool,
+    /// True if the user double-clicked a card (e.g. to confirm & close a modal).
+    pub confirmed: bool,
+}
+
+const MIN_CARD_W: f32 = 164.0;
+const MAX_CARD_W: f32 = 225.0;
+const CARD_H: f32 = 198.0;
+const THUMB_BOX_W: f32 = 112.0;
+const THUMB_BOX_H: f32 = 90.0;
 const GAP: f32 = 10.0;
 
 /// Decode the cached preview PNG for `kind` and upload it as an egui texture once.
@@ -41,204 +113,303 @@ fn ensure_thumb(
     tex
 }
 
-/// One clickable puzzle card. Returns true when clicked.
+/// Render a paper-framed thumbnail of one puzzle, preserving aspect ratio cleanly.
+pub fn puzzle_thumb_framed(
+    ui: &mut egui::Ui,
+    thumbs: &mut ThumbCache,
+    kind: PuzzleKind,
+    box_w: f32,
+    box_h: f32,
+) {
+    let tex = ensure_thumb(&ui.ctx().clone(), thumbs, kind);
+    let ts = tex.size_vec2();
+    let inner_w = (box_w - 10.0).max(16.0);
+    let inner_h = (box_h - 10.0).max(16.0);
+    let scale = (inner_w / ts.x).min(inner_h / ts.y);
+    let draw_size = egui::vec2(ts.x * scale, ts.y * scale);
+
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(box_w, box_h), egui::Sense::hover());
+    ui.painter().rect(
+        rect,
+        6.0,
+        egui::Color32::from_rgb(249, 246, 238),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 45)),
+        egui::StrokeKind::Inside,
+    );
+    let img_rect = egui::Rect::from_center_size(rect.center(), draw_size);
+    ui.painter().image(
+        tex.id(),
+        img_rect,
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        egui::Color32::WHITE,
+    );
+}
+
+/// Render search box (with clear button) + category filter pills.
+pub fn show_picker_filters(ui: &mut egui::Ui, filter: &mut PuzzlePickerFilter) {
+    // Search bar with clear button
+    ui.horizontal(|ui| {
+        let clear_w = if filter.query.is_empty() { 0.0 } else { 32.0 };
+        let edit_w = (ui.available_width() - clear_w).max(100.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut filter.query)
+                .hint_text("Zoek op naam of omschrijving…")
+                .desired_width(edit_w),
+        );
+        if !filter.query.is_empty()
+            && ui
+                .button("×")
+                .on_hover_text("Zoekopdracht wissen")
+                .clicked()
+        {
+            filter.query.clear();
+        }
+    });
+
+    ui.add_space(4.0);
+
+    // Balanced category filter chips with counts
+    ui.horizontal_wrapped(|ui| {
+        for group in PuzzleFilterGroup::ALL {
+            let count = PuzzleKind::ALL
+                .iter()
+                .filter(|&&k| group.matches(k))
+                .count();
+            let label = format!("{} ({count})", group.label_nl());
+            if ui
+                .selectable_label(filter.group == group, label)
+                .clicked()
+            {
+                filter.group = group;
+            }
+        }
+    });
+}
+
+fn matches_filter(kind: PuzzleKind, filter: &PuzzlePickerFilter) -> bool {
+    if !filter.group.matches(kind) {
+        return false;
+    }
+    let q = filter.query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    kind.label().to_lowercase().contains(&q)
+        || kind.blurb().to_lowercase().contains(&q)
+        || kind.category().to_lowercase().contains(&q)
+        || PuzzleFilterGroup::group_for(kind)
+            .label_nl()
+            .to_lowercase()
+            .contains(&q)
+}
+
+/// One clickable puzzle card with fixed geometry and non-overflowing text.
 fn puzzle_card(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
     thumbs: &mut ThumbCache,
     kind: PuzzleKind,
     is_selected: bool,
-) -> bool {
+    card_w: f32,
+) -> (bool, bool) {
     let tex = ensure_thumb(ctx, thumbs, kind);
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(CARD_W, CARD_H),
-        egui::Sense::click(),
-    );
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(card_w, CARD_H), egui::Sense::click());
 
-    // Card background: selection fill, hover fill, or subtle inactive fill
     let visuals = ui.visuals().clone();
     let (bg, stroke) = if is_selected {
         (
-            visuals.selection.bg_fill.gamma_multiply(0.35),
-            egui::Stroke::new(2.0_f32, visuals.selection.stroke.color),
+            visuals.selection.bg_fill.gamma_multiply(0.32),
+            egui::Stroke::new(2.0_f32, visuals.selection.bg_fill),
         )
     } else if response.hovered() {
         (
             visuals.widgets.hovered.bg_fill,
-            egui::Stroke::new(1.0_f32, visuals.widgets.hovered.fg_stroke.color),
+            egui::Stroke::new(1.2_f32, visuals.widgets.hovered.fg_stroke.color),
         )
     } else {
         (
-            visuals.widgets.inactive.bg_fill.gamma_multiply(0.6),
-            egui::Stroke::new(1.0_f32, visuals.widgets.inactive.bg_stroke.color),
+            visuals.faint_bg_color,
+            egui::Stroke::new(1.0_f32, visuals.widgets.noninteractive.bg_stroke.color),
         )
     };
-    ui.painter().rect(rect, 10.0, bg, stroke, egui::StrokeKind::Inside);
+    ui.painter()
+        .rect(rect, 10.0, bg, stroke, egui::StrokeKind::Inside);
+
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
 
-    // Content: thumbnail, label, blurb — all centered, inside the card
-    let inner = rect.shrink(10.0);
-    // Fit the thumbnail into the square box, preserving aspect ratio (tall
-    // puzzles like Suguru would otherwise be squished).
-    let ts = tex.size_vec2();
-    let tscale = (THUMB / ts.x).min(THUMB / ts.y);
-    let thumb_size = egui::vec2(ts.x * tscale, ts.y * tscale);
-    ui.allocate_new_ui(
-        egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)),
-        |ui| {
-            ui.set_width(inner.width());
-            ui.vertical_centered(|ui| {
-                ui.add_space(2.0);
-                ui.add(
-                    egui::Image::new(egui::load::SizedTexture::new(tex.id(), thumb_size))
-                        .corner_radius(6.0),
-                );
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(kind.label()).strong().small());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(kind.blurb())
-                            .small()
-                            .color(ui.visuals().weak_text_color()),
-                    )
-                    .wrap(),
-                );
-            });
-        },
-    );
-
-    response.clicked()
-}
-
-/// Render just the preview thumbnail of one puzzle (used for the "selected"
-/// preview outside the picker grid).
-pub fn puzzle_thumb(
-    ui: &mut egui::Ui,
-    thumbs: &mut ThumbCache,
-    kind: PuzzleKind,
-    size: f32,
-) {
-    let tex = ensure_thumb(&ui.ctx().clone(), thumbs, kind);
-    // Preserve aspect ratio inside the square `size` box.
-    let ts = tex.size_vec2();
-    let scale = (size / ts.x).min(size / ts.y);
-    ui.add(
-        egui::Image::new(egui::load::SizedTexture::new(
-            tex.id(),
-            egui::vec2(ts.x * scale, ts.y * scale),
-        ))
-        .corner_radius(6.0),
-    );
-}
-
-/// Case-insensitive live filter: matches against label, blurb and category.
-fn matches_query(kind: PuzzleKind, q: &str) -> bool {
-    if q.is_empty() {
-        return true;
+    // Selected indicator dot in top-right corner
+    if is_selected {
+        let badge_center = egui::pos2(rect.right() - 14.0, rect.top() + 14.0);
+        ui.painter()
+            .circle_filled(badge_center, 5.0, visuals.selection.bg_fill);
     }
-    kind.label().to_lowercase().contains(q)
-        || kind.blurb().to_lowercase().contains(q)
-        || kind.category().to_lowercase().contains(q)
+
+    let inner = rect.shrink(10.0);
+    let thumb_w = (inner.width()).min(THUMB_BOX_W);
+    let thumb_h = THUMB_BOX_H;
+
+    let ts = tex.size_vec2();
+    let tscale = ((thumb_w - 10.0) / ts.x).min((thumb_h - 10.0) / ts.y);
+    let draw_size = egui::vec2(ts.x * tscale, ts.y * tscale);
+
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::top_down(egui::Align::Center)),
+    );
+    child.set_width(inner.width());
+    child.vertical_centered(|ui| {
+        // Paper-framed thumbnail
+        let (trect, _) =
+            ui.allocate_exact_size(egui::vec2(thumb_w, thumb_h), egui::Sense::hover());
+        ui.painter().rect(
+            trect,
+            6.0,
+            egui::Color32::from_rgb(249, 246, 238),
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 45)),
+            egui::StrokeKind::Inside,
+        );
+        let img_rect = egui::Rect::from_center_size(trect.center(), draw_size);
+        ui.painter().image(
+            tex.id(),
+            img_rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(kind.label()).strong());
+        ui.add_space(2.0);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(kind.blurb())
+                    .small()
+                    .color(ui.visuals().weak_text_color()),
+            )
+            .wrap(),
+        );
+    });
+
+    (response.clicked(), response.double_clicked())
 }
 
-/// Render the visual picker grid, grouped by category. Returns true when the
-/// selection changed. `max_cols` caps the column count; the actual count is
-/// derived from the available width so cards never overflow the panel.
-/// `query` filters the visible cards live (empty = show all).
-pub fn puzzle_picker_grid(
+/// Render a clean, uniform, tightly spaced responsive grid of puzzle cards.
+/// Every visible puzzle fits comfortably without 1-item category fragmentation.
+pub fn show_puzzle_grid(
     ui: &mut egui::Ui,
     thumbs: &mut ThumbCache,
     selected: &mut PuzzleKind,
-    max_cols: usize,
-    query: &str,
-) -> bool {
-    let mut changed = false;
+    filter: &PuzzlePickerFilter,
+) -> PickerResult {
+    let mut res = PickerResult::default();
     let ctx = ui.ctx().clone();
-    let q = query.trim().to_lowercase();
-
-    let cols = (((ui.available_width() / (CARD_W + GAP)).floor() as usize)
-        .max(1))
-        .min(max_cols.max(1));
-
-    // Group by category, preserving registry order
-    let mut categories: Vec<&'static str> = Vec::new();
-    for kind in PuzzleKind::ALL {
-        let cat = kind.category();
-        if !categories.contains(&cat) {
-            categories.push(cat);
-        }
-    }
 
     let visible: Vec<PuzzleKind> = PuzzleKind::ALL
         .iter()
         .copied()
-        .filter(|k| matches_query(*k, &q))
+        .filter(|&k| matches_filter(k, filter))
         .collect();
 
-    if !q.is_empty() {
-        ui.weak(format!(
-            "{} van {} puzzels",
-            visible.len(),
-            PuzzleKind::ALL.len()
-        ));
-        ui.add_space(2.0);
-    }
     if visible.is_empty() {
-        ui.weak(format!("Geen puzzels gevonden voor \"{query}\""));
-        return changed;
+        ui.add_space(16.0);
+        ui.vertical_centered(|ui| {
+            ui.weak(format!("Geen puzzels gevonden voor \"{}\".", filter.query.trim()));
+        });
+        return res;
     }
 
-    for cat in categories {
-        if !visible.iter().any(|k| k.category() == cat) {
-            continue;
-        }
-        ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(cat.to_uppercase())
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
-        ui.add_space(4.0);
-        egui::Grid::new(("puzzle_picker", cat))
-            .num_columns(cols)
-            .min_col_width(CARD_W)
-            .max_col_width(CARD_W)
-            .spacing(egui::vec2(GAP, GAP))
-            .show(ui, |ui| {
-                let mut count = 0;
-                for kind in &visible {
-                    if kind.category() != cat {
-                        continue;
+    let avail_w = ui.available_width().max(MIN_CARD_W);
+    let cols = (((avail_w + GAP) / (MIN_CARD_W + GAP)).floor() as usize).max(1);
+    let card_w = (((avail_w - GAP * (cols.saturating_sub(1)) as f32) / cols as f32)
+        .clamp(MIN_CARD_W, MAX_CARD_W))
+    .floor();
+
+    for row in visible.chunks(cols) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            for &kind in row {
+                let (clicked, dbl) =
+                    puzzle_card(ui, &ctx, thumbs, kind, *selected == kind, card_w);
+                if clicked || dbl {
+                    if *selected != kind {
+                        *selected = kind;
+                        res.changed = true;
                     }
-                    if puzzle_card(ui, &ctx, thumbs, *kind, *selected == *kind) {
-                        *selected = *kind;
-                        changed = true;
-                    }
-                    count += 1;
-                    if count % cols == 0 {
-                        ui.end_row();
+                    if dbl {
+                        res.confirmed = true;
                     }
                 }
-            });
+            }
+        });
+        ui.add_space(GAP);
     }
-    changed
+
+    res
 }
 
-/// A single-line search box whose text is persisted in egui's temp memory under
-/// `id`, so callers don't need to own the state. Returns the current query.
-pub fn puzzle_search_box(ui: &mut egui::Ui, id_salt: &str) -> String {
-    let id = ui.id().with(id_salt);
-    let mut query = ui
-        .data_mut(|d| d.get_temp::<String>(id))
-        .unwrap_or_default();
-    ui.add(
-        egui::TextEdit::singleline(&mut query)
-            .hint_text("Zoek puzzel…")
-            .desired_width(ui.available_width()),
-    );
-    ui.data_mut(|d| d.insert_temp(id, query.clone()));
-    query
+/// Clean modal dialog for choosing a puzzle kind from the block editor without
+/// cramming a nested scrollable gallery into the narrow block detail pane.
+pub fn show_puzzle_picker_modal(
+    ctx: &egui::Context,
+    open: &mut bool,
+    thumbs: &mut ThumbCache,
+    selected: &mut PuzzleKind,
+    filter: &mut PuzzlePickerFilter,
+) -> bool {
+    if !*open {
+        return false;
+    }
+    let mut changed = false;
+    let mut close_now = false;
+    let mut keep_open = true;
+
+    egui::Window::new("Puzzel kiezen")
+        .open(&mut keep_open)
+        .resizable(true)
+        .collapsible(false)
+        .default_size(egui::vec2(740.0, 540.0))
+        .min_size(egui::vec2(420.0, 360.0))
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            show_picker_filters(ui, filter);
+            ui.separator();
+
+            let bottom_bar_h = 38.0;
+            let scroll_h = (ui.available_height() - bottom_bar_h).max(180.0);
+            egui::ScrollArea::vertical()
+                .id_salt("puzzle_modal_scroll")
+                .max_height(scroll_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let r = show_puzzle_grid(ui, thumbs, selected, filter);
+                    if r.changed {
+                        changed = true;
+                    }
+                    if r.confirmed {
+                        close_now = true;
+                    }
+                });
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.weak(format!("Geselecteerd: {}", selected.label()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(egui::RichText::new("Bevestigen").strong())
+                        .clicked()
+                    {
+                        close_now = true;
+                    }
+                });
+            });
+        });
+
+    if !keep_open || close_now {
+        *open = false;
+    }
+
+    changed
 }
